@@ -6,7 +6,7 @@ export async function handleUserSubmit(_state: { error: string }, data: FormData
   const password = String(data.get("password") || "");
   if (!name || !email || !password) return { error: "Completá todos los campos." };
   try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_TICKER_APP_URL}/auth/register`, {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_LINEWISE_APP_URL}/auth/register`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email, password }), cache: "no-store",
     });
     if (response.status === 409) return { error: "Ya existe una cuenta con ese email." };

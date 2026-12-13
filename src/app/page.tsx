@@ -12,7 +12,7 @@ export default async function Home() {
         </div>
         <div>
           <h1 className="font-bold text-4xl text-white text-center">
-            Ticket Scanner
+            Linewise
           </h1>
           <p className="text-red-100 text-center mt-2">
             Organizá tus tickets de supermercado

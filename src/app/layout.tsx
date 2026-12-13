@@ -9,7 +9,7 @@ import { cookies } from "next/headers";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "TickerScanner",
+  title: "Linewise",
   description: "Analiza tus facturas de supermercado",
   icons: "/favicon.ico",
 };

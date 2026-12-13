@@ -2,13 +2,13 @@ import { requireToken } from "@/utils/auth";
 import { redirect } from "next/navigation";
 import { Ticket } from "@/types";
 
-const TICKER_APP_URL = process.env.NEXT_PUBLIC_TICKER_APP_URL as string;
+const LINEWISE_APP_URL = process.env.NEXT_PUBLIC_LINEWISE_APP_URL as string;
 
 export const getTicketDetails = async (
   _id: string
 ): Promise<Ticket | Error> => {
   const token = await requireToken();
-  const response = await fetch(`${TICKER_APP_URL}/tickets/${encodeURIComponent(_id)}`, {
+  const response = await fetch(`${LINEWISE_APP_URL}/tickets/${encodeURIComponent(_id)}`, {
     cache: "no-store",
     headers: { Authorization: `Bearer ${token}` },
   });

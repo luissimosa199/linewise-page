@@ -2,12 +2,12 @@ import { requireToken } from "@/utils/auth";
 import { redirect } from "next/navigation";
 import { TicketsRequest } from "@/types";
 
-const TICKER_APP_URL = process.env.NEXT_PUBLIC_TICKER_APP_URL as string;
+const LINEWISE_APP_URL = process.env.NEXT_PUBLIC_LINEWISE_APP_URL as string;
 
 export const getTickets = async (page = 1, limit = 10) => {
   const token = await requireToken();
   const response = await fetch(
-    `${TICKER_APP_URL}/tickets?page=${page}&limit=${limit}`,
+    `${LINEWISE_APP_URL}/tickets?page=${page}&limit=${limit}`,
     {
       cache: "no-store",
       headers: { Authorization: `Bearer ${token}` },

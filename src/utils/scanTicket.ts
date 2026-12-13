@@ -3,7 +3,7 @@
 import { updateTag } from "next/cache";
 import { cookies } from "next/headers";
 
-const TICKER_APP_URL = process.env.NEXT_PUBLIC_TICKER_APP_URL as string;
+const LINEWISE_APP_URL = process.env.NEXT_PUBLIC_LINEWISE_APP_URL as string;
 
 export const scanTicket = async (
   url: string,
@@ -21,7 +21,7 @@ export const scanTicket = async (
     };
 
     const response = await fetch(
-      `${TICKER_APP_URL}/tickets${token ? "/save" : ""}`,
+      `${LINEWISE_APP_URL}/tickets${token ? "/save" : ""}`,
       {
         method: "POST",
         body: JSON.stringify(body),
