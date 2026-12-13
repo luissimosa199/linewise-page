@@ -19,7 +19,7 @@ const useTicketParser = () => {
       } catch (err) {
         console.log("CORS error, trying another endpoint", err);
         const newResponse = await fetch(
-          `${process.env.NEXT_PUBLIC_TICKER_APP_URL}/fetch-html?url=${url}`,
+          `${process.env.NEXT_PUBLIC_LINEWISE_APP_URL}/fetch-html?url=${url}`,
           {
             headers: {
               accept: "text/html",

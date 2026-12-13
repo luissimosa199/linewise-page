@@ -11,7 +11,7 @@ export default async function ScanPage() {
           <Link href="/dashboard" className="text-sm font-semibold text-red-700">
             Volver a tickets
           </Link>
-          <span className="text-sm font-bold">TickerScanner</span>
+          <span className="text-sm font-bold">Linewise</span>
         </div>
       </header>
       <section className="mx-auto max-w-3xl px-5 pb-12 pt-8 sm:pt-12">

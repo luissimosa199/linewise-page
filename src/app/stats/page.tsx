@@ -5,13 +5,13 @@ import StatCard from "@/components/StatCard";
 import { Statistic, StatisticId } from "@/types";
 import BarChart from "@/components/BarChart";
 
-const TICKER_APP_URL = process.env.NEXT_PUBLIC_TICKER_APP_URL as string;
+const LINEWISE_APP_URL = process.env.NEXT_PUBLIC_LINEWISE_APP_URL as string;
 
 export const dynamic = "force-dynamic";
 
 const StatsPage = async () => {
   const token = await requireToken();
-  const response = await fetch(`${TICKER_APP_URL}/stats/mainStats`, {
+  const response = await fetch(`${LINEWISE_APP_URL}/stats/mainStats`, {
     cache: "no-store",
     headers: { Authorization: `Bearer ${token}` },
   });

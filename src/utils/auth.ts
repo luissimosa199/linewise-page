@@ -7,7 +7,7 @@ export const getSessionToken = cache(async () => {
   const token = (await cookies()).get("token")?.value;
   if (!token) return null;
 
-  const profile = await fetch(`${process.env.NEXT_PUBLIC_TICKER_APP_URL}/profile`, {
+  const profile = await fetch(`${process.env.NEXT_PUBLIC_LINEWISE_APP_URL}/profile`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   }).catch(() => null);

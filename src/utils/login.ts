@@ -9,7 +9,7 @@ export async function login(_state: State, formData: FormData): Promise<State> {
   if (!email || !password) return { error: "Ingresá tu email y contraseña." };
   let token: string;
   try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_TICKER_APP_URL}/auth/login`, {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_LINEWISE_APP_URL}/auth/login`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }), cache: "no-store",
     });

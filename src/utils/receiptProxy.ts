@@ -7,7 +7,7 @@ export async function proxyReceipt(path: string, request?: Request) {
   const idempotencyKey = request?.headers.get("idempotency-key");
   if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
   try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_TICKER_APP_URL}/receipt-uploads${path}`, {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_LINEWISE_APP_URL}/receipt-uploads${path}`, {
       method: request?.method ?? "GET", headers,
       body: request && path === "" ? await request.formData() : undefined,
       cache: "no-store",

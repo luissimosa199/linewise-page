@@ -237,6 +237,8 @@ export default function ReceiptCapture() {
   }
 
   const header = parseResult?.tickets?.[0];
+  const incomplete = !header?.total_amount || !parseResult?.items.length ||
+    parseResult.items.some((item) => !item.quantity || !item.price || !item.total);
 
   return (
     <form onSubmit={upload} className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
@@ -311,7 +313,9 @@ export default function ReceiptCapture() {
           <div role="status" className="space-y-4 rounded-xl bg-stone-100 p-4 text-sm">
             <div>
               <p className="font-bold">
-                {status === "saved" && "Ticket procesado correctamente."}
+                {status === "saved" && (incomplete
+                  ? "Lectura incompleta. Faltan cantidades o importes. Revisá el ticket antes de guardarlo."
+                  : "Ticket procesado correctamente.")}
                 {status === "failed" && "No pudimos procesar el ticket."}
                 {status === "processing" && "Procesando el ticket…"}
                 {(status === "awaiting_parser" || status === "uploading") &&
@@ -351,7 +355,7 @@ export default function ReceiptCapture() {
                           <div className="min-w-0">
                             <p className="truncate font-medium">{item.name || "Producto"}</p>
                             <p className="text-xs text-stone-500">
-                              {item.quantity ?? "1"} × {formatMoney(item.price)}
+                              {item.quantity ?? "—"} × {formatMoney(item.price)}
                             </p>
                           </div>
                           <span className="shrink-0 font-semibold">{formatMoney(item.total)}</span>
