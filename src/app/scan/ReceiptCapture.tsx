@@ -95,6 +95,39 @@ function formatMoney(value: string | null | undefined) {
   })}`;
 }
 
+function ReceiptPreview({ photo, completed }: { photo: SelectedPhoto; completed: boolean }) {
+  const [processed, setProcessed] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const previewUrl = `/api/receipt-uploads/${photo.id}/preview`;
+  const imageClass = "max-h-[28rem] w-auto max-w-full rounded-md object-contain";
+
+  return (
+    <figure className="grid min-w-0 place-items-center gap-3">
+      {!processed && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photo.url} alt="Vista previa del ticket" className={imageClass} />
+      )}
+      {completed && !unavailable && (
+        <a href={previewUrl} target="_blank" rel="noopener noreferrer"
+          className={processed ? "grid min-w-0 cursor-zoom-in place-items-center gap-3" : "hidden"}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={previewUrl} alt="Ticket procesado" className={imageClass}
+            onLoad={() => setProcessed(true)}
+            onError={() => setUnavailable(true)} />
+          <span className="text-sm font-medium text-white underline underline-offset-4">
+            Ampliar ticket procesado
+          </span>
+        </a>
+      )}
+      {unavailable && (
+        <figcaption className="text-sm text-stone-300">
+          No pudimos mostrar el ticket procesado. Estás viendo la foto original.
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 export default function ReceiptCapture() {
   const [photo, setPhoto] = useState<SelectedPhoto>();
   const [preparing, setPreparing] = useState(false);
@@ -255,8 +288,7 @@ export default function ReceiptCapture() {
     <form onSubmit={upload} className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
       <div className="grid min-h-64 place-items-center bg-stone-900 p-5 sm:min-h-80">
         {photo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={photo.url} alt="Vista previa del ticket" className="max-h-[28rem] w-auto max-w-full rounded-md object-contain" />
+          <ReceiptPreview key={photo.id} photo={photo} completed={status === "saved" && savedId === photo.id} />
         ) : (
           <div className="grid min-h-48 w-48 place-items-center border border-dashed border-stone-400 text-center text-sm font-medium text-stone-300">
             Vista previa del ticket
