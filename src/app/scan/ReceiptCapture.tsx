@@ -74,6 +74,17 @@ async function prepareForUpload(file: File): Promise<File> {
   }
 }
 
+const quantityFormat = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 3 });
+
+function formatQuantity(item: ParsedReceipt["items"][number]) {
+  if (!item.quantity?.trim()) return "—";
+  const quantity = Number(item.quantity);
+  if (!Number.isFinite(quantity)) return "—";
+  const formatted = quantityFormat.format(quantity);
+  const weighted = !Number.isInteger(quantity) && /(?:^|[^a-z])kgs?\b/i.test(item.name ?? "");
+  return weighted ? `${formatted} kg` : formatted;
+}
+
 function formatMoney(value: string | null | undefined) {
   if (!value) return "—";
   const num = Number(value);
@@ -355,7 +366,7 @@ export default function ReceiptCapture() {
                           <div className="min-w-0">
                             <p className="truncate font-medium">{item.name || "Producto"}</p>
                             <p className="text-xs text-stone-500">
-                              {item.quantity ?? "—"} × {formatMoney(item.price)}
+                              {formatQuantity(item)} × {formatMoney(item.price)}
                             </p>
                           </div>
                           <span className="shrink-0 font-semibold">{formatMoney(item.total)}</span>
