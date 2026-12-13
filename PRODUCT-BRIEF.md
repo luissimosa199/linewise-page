@@ -1,7 +1,7 @@
 # Linewise — Product & Architecture Brief
 
 **Tagline:** Chat-to-Webhook & ERP Document Router — turn WhatsApp snaps, forwarded emails, and PDFs into math-verified line items in seconds.
-**Repositories:** `ticker-scanner` (Core API & Worker Engine), `tickerscanner-page` (Web App, Playground & Docs)
+**Repositories:** `linewise-api` (Core API & Worker Engine), `linewise-page` (Web App, Playground & Docs)
 **Target stack:** NestJS · TypeScript · Next.js · PostgreSQL / MongoDB · Redis / BullMQ · OpenCV / Sharp
 
 > **Status legend.** This document describes the *target* product. See [Current state](#0-current-state-vs-target) for what exists today.
@@ -12,7 +12,7 @@
 
 | Area | Today | Target (Linewise) |
 |---|---|---|
-| Product | "Ticket Scanner": scans Cencosud (Jumbo, Disco, Easy) digital invoices via QR/barcode | Linewise: any receipt/invoice, from any chat/email/API source |
+| Product | Scans Cencosud (Jumbo, Disco, Easy) digital invoices via QR/barcode | Linewise: any receipt/invoice, from any chat/email/API source |
 | Input | Client fetches invoice HTML (`fetch-html`, `html-to-markdown`) and posts it | WhatsApp, email, REST, batch ZIP; photos, multi-photo albums, PDFs |
 | Extraction | OpenAI parse of supermarket HTML into a fixed `Ticket` shape | Strict per-tenant JSON/Zod schemas, vision + PDF hybrid, math reconciliation |
 | Output | Stored in DB, shown in the web UI, stats and item search | Webhooks, Sheets, Drive/S3, NetSuite/QBO, scheduled XLSX/CSV |
@@ -91,7 +91,7 @@ A decoupled **3-interface plugin architecture** backed by a durable fan-out job 
 ### D. Auth, Billing, Growth & Quality Assurance
 - **Multi-provider OAuth 2.0 & credential vault:** Google (`openid`, `email`, `profile`, `drive.file`), Meta, and GitHub login with refresh-token rotation and encrypted storage for third-party integration tokens.
 - **API keys, credit metering & billing:** self-serve API keys, monthly document quotas (free 25-doc trial + credit packs), Stripe/LemonSqueezy subscription webhooks.
-- **Zero-signup "Receipt-to-JSON" playground:** dropzone on `tickerscanner-page` to test a receipt immediately and inspect the JSON output, math check, and sample webhook payload.
+- **Zero-signup "Receipt-to-JSON" playground:** dropzone on `linewise-page` to test a receipt immediately and inspect the JSON output, math check, and sample webhook payload.
 - **Automated extraction eval suite (`npm run eval`):** CI smoke tier (<60s) and full regression harness backed by **CORD v2**, **SROIE**, **WildReceipt**, **FATURA**, **Invoice Extraction Benchmark**, and **Extract Bench**, plus local multi-photo receipt fixtures (see `samples/`).
 
 ---
