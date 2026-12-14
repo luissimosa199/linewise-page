@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { useCorrections, useLocal, useRules } from "@/lib/adapters/workspace";
+import { useLocal, useRules } from "@/lib/adapters/workspace";
 import type { Ticket, TicketsRequest } from "@/types";
 import type { LineWiseDocument, ReceiptStatus } from "@/types/linewise";
 
@@ -14,14 +14,18 @@ export function reconcile(doc: LineWiseDocument) {
     + cents(doc.taxes) + cents(doc.perceptions) - cents(doc.discounts)) / 100;
 }
 
-type SavedTicket = Ticket & { currency?: string; tax_id?: string };
+type SavedTicket = Ticket;
 
 export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDocument {
   const ticket = "ticket_items" in raw ? raw : undefined;
   const upload = "status" in raw ? raw : undefined;
   const parsed = upload?.parse_result;
   const header = ticket ?? parsed?.tickets?.[0];
-  const uploadId = upload?.id ?? /^receipt-upload:([0-9a-f-]+)$/i.exec(ticket?.og_ticket_url ?? "")?.[1];
+  const uploadId =
+    upload?.id ??
+    ticket?.receipt_upload_id ??
+    /^receipt-upload:([0-9a-f-]+)$/i.exec(ticket?.og_ticket_url ?? "")?.[1] ??
+    undefined;
   const ticketId = ticket?.id ?? upload?.ticket_id ?? undefined;
   const imputed: string[] = [];
   const items = (ticket?.ticket_items ?? parsed?.items ?? []).map((line, index) => {
@@ -37,17 +41,23 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     ? (ticket.discount?.desc_items ?? []).map(row => ({ name: row.desc_name, total: -Math.abs(Number(row.desc_amount)) }))
     : (parsed?.adjustments ?? []).map(row => ({ name: row.name ?? "", total: Number(row.total) }));
   const discounts = adjustments.reduce((sum, row) => sum - Math.min(0, cents(row.total)), 0) / 100;
-  const taxes = adjustments.reduce((sum, row) => sum + Math.max(0, cents(row.total)), 0) / 100;
+  const taxes =
+    ticket && ticket.taxes !== undefined
+      ? Number(ticket.taxes)
+      : adjustments.reduce((sum, row) => sum + Math.max(0, cents(row.total)), 0) / 100;
+  const perceptions = ticket && ticket.perceptions !== undefined ? Number(ticket.perceptions) : 0;
   const doc: LineWiseDocument = {
     id: raw.id, ticketId, uploadId, synced: Boolean(ticketId), raw,
+    revision: ticket?.revision,
+    originalExtraction: (ticket?.original_extraction as ReceiptStatus["parse_result"]) ?? parsed ?? null,
     previewUrl: uploadId ? `/api/receipt-uploads/${uploadId}/preview` : undefined,
     originalUrl: uploadId ? `/api/receipt-uploads/${uploadId}/original` : undefined,
     vendor: header?.supermarket ?? "", taxId: header?.tax_id ?? "",
     address: header?.address ?? "", paymentMethod: header?.payment_method ?? "",
-    date: header?.date ?? "", category: "",
+    date: header?.date ?? "", category: ticket?.category ?? "",
     // Legacy Argentine supermarket tickets carry no currency field.
     currency: header?.currency || "ARS",
-    items, imputed, adjustments, discounts, taxes, perceptions: 0,
+    items, imputed, adjustments, discounts, taxes, perceptions,
     total: Number(header?.total_amount ?? 0), status: "VERIFIED",
   };
   if (upload && upload.status !== "saved") {
@@ -58,24 +68,102 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     doc.total = reconcile(doc);
     imputed.push("total");
   }
-  if (!items.length || !doc.vendor || !doc.date || imputed.length || cents(reconcile(doc)) !== cents(doc.total)) {
+  if (
+    !items.length ||
+    !doc.vendor ||
+    !doc.date ||
+    imputed.length ||
+    cents(reconcile(doc)) !== cents(doc.total) ||
+    ticket?.review_status === "needs_review"
+  ) {
     doc.status = "NEEDS_REVIEW";
   }
   return doc;
 }
 
-async function request<T>(url: string, method = "GET"): Promise<T | null> {
-  const res = await fetch(url, { cache: "no-store", method });
+async function request<T>(
+  url: string,
+  method = "GET",
+  body?: unknown,
+  idempotencyKey?: string,
+): Promise<T | null> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  const res = await fetch(url, {
+    cache: "no-store",
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
   if (res.status === 404 || res.status === 405 || res.status === 204) return null;
   if (!res.ok) throw new Error(String(res.status));
   return res.json();
 }
 
-export async function saveUpload(id: string) {
+export function buildTicketPayload(doc: LineWiseDocument) {
+  const discountItems = doc.adjustments
+    .filter(adj => adj.total < 0)
+    .map(adj => ({ desc_name: adj.name || "Discount", desc_amount: Math.abs(adj.total) }));
+  const totalAdjustmentsDiscount = discountItems.reduce((sum, d) => sum + d.desc_amount, 0);
+  if (doc.discounts > 0 && Math.abs(totalAdjustmentsDiscount - doc.discounts) > 0.01) {
+    discountItems.push({
+      desc_name: "Discounts",
+      desc_amount: Number(Math.max(0, doc.discounts - totalAdjustmentsDiscount).toFixed(2)),
+    });
+  }
+  return {
+    supermarket: doc.vendor.trim(),
+    address: doc.address.trim(),
+    date: doc.date.trim(),
+    payment_method: doc.paymentMethod.trim(),
+    tax_id: doc.taxId.trim(),
+    currency: (doc.currency || "ARS").trim().toUpperCase(),
+    category: doc.category.trim(),
+    total_amount: doc.total,
+    taxes: doc.taxes,
+    perceptions: doc.perceptions,
+    review_status: doc.status === "VERIFIED" ? "verified" : "needs_review",
+    review_decisions: {
+      imputed: doc.imputed,
+      reconciled_total: reconcile(doc),
+    },
+    ticket_items: doc.items.map(item => ({
+      name: item.name,
+      quantity: item.quantity,
+      price: item.price,
+      total: item.total,
+    })),
+    discounts: discountItems,
+  };
+}
+
+export async function saveUpload(id: string, doc?: LineWiseDocument, idempotencyKey?: string) {
   const response = await request<{ ticket_id: string; already_saved: boolean }>(
-    `/api/receipt-uploads/${encodeURIComponent(id)}/save`, "POST");
+    `/api/receipt-uploads/${encodeURIComponent(id)}/save`,
+    "POST",
+    doc ? buildTicketPayload(doc) : undefined,
+    idempotencyKey,
+  );
   if (!response?.ticket_id) throw new Error("Missing ticket");
   return response;
+}
+
+export async function saveDocument(doc: LineWiseDocument, idempotencyKey?: string) {
+  if (doc.ticketId) {
+    const updated = await request<SavedTicket>(
+      `/api/tickets/${encodeURIComponent(doc.ticketId)}`,
+      "PATCH",
+      buildTicketPayload(doc),
+      idempotencyKey,
+    );
+    if (!updated?.id) throw new Error("Missing ticket");
+    return { ticket_id: updated.id, already_saved: false };
+  }
+  if (doc.uploadId) {
+    return saveUpload(doc.uploadId, doc, idempotencyKey);
+  }
+  throw new Error("Document has no ticketId or uploadId");
 }
 
 const readUpload = (id: string) => request<ReceiptStatus>("/api/receipt-uploads/" + encodeURIComponent(id));
@@ -98,18 +186,12 @@ async function readTickets() {
 }
 
 function useApplyEdits() {
-  const [corrections] = useCorrections();
   const [rules] = useRules();
   return useCallback((doc: LineWiseDocument) => {
     if (doc.status === "PROCESSING" || doc.status === "FAILED") return doc;
-    const edited = corrections[doc.ticketId ?? ""] ?? corrections[doc.uploadId ?? ""] ?? corrections[doc.id];
-    const result = edited ? {
-      ...edited, id: doc.id, uploadId: doc.uploadId, ticketId: doc.ticketId,
-      synced: doc.synced, raw: doc.raw, previewUrl: doc.previewUrl, originalUrl: doc.originalUrl,
-    } : doc;
-    const rule = rules.find(r => r.retroactive && r.vendor.toLowerCase() === result.vendor.toLowerCase());
-    return rule ? { ...result, category: rule.category } : result;
-  }, [corrections, rules]);
+    const rule = rules.find(r => r.retroactive && r.vendor.toLowerCase() === doc.vendor.toLowerCase());
+    return rule ? { ...doc, category: rule.category } : doc;
+  }, [rules]);
 }
 
 export function useTrackUpload() {

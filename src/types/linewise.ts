@@ -35,6 +35,8 @@ export interface LineWiseDocument {
   imputed: string[];
   duplicateOf?: string;
   synced: boolean;
+  revision?: number;
+  originalExtraction?: ReceiptStatus["parse_result"];
   raw: unknown;
 }
 

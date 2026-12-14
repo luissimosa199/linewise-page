@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Download, Save, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { documentKey, saveUpload } from "@/lib/api-adapter";
-import { useCorrections } from "@/lib/adapters/workspace";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { LineWiseDocument } from "@/types/linewise";
@@ -34,22 +33,23 @@ export function BulkActions({ docs, clear }: { docs: LineWiseDocument[]; clear: 
   const m = useInboxMessages();
   const { locale } = useI18n();
   const client = useQueryClient();
-  const [corrections] = useCorrections();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
-  // /save persists the original extraction. Never silently discard local edits.
-  const eligible = docs.filter(doc => doc.uploadId && !doc.synced && doc.status === "VERIFIED" && !corrections[doc.uploadId]);
+  const eligible = docs.filter(doc => doc.uploadId && !doc.synced && doc.status === "VERIFIED");
 
   async function save() {
     setSaving(true);
     setError(false);
     try {
-      for (const doc of eligible) await saveUpload(doc.uploadId!);
+      for (const doc of eligible) await saveUpload(doc.uploadId!, doc);
       clear();
     } catch {
       setError(true);
     } finally {
-      await client.invalidateQueries({ queryKey: documentKey });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: documentKey }),
+        client.invalidateQueries({ queryKey: ["stats"] }),
+      ]);
       setSaving(false);
     }
   }

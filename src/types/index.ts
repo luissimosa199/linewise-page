@@ -21,6 +21,17 @@ export interface Ticket {
   payment_method: string;
   og_ticket_url: string;
   supermarket: "DISCO" | "JUMBO" | "EASY" | "COTO";
+  currency?: string;
+  tax_id?: string;
+  category?: string;
+  taxes?: number;
+  perceptions?: number;
+  review_status?: string;
+  review_decisions?: Record<string, unknown>;
+  provenance?: Record<string, unknown>;
+  receipt_upload_id?: string | null;
+  revision?: number;
+  original_extraction?: unknown;
   error?: string;
 }
 

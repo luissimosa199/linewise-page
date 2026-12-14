@@ -4,8 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Camera, Check, GitCompareArrows, LoaderCircle, Pencil, ScanLine } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { documentKey, reconcile, saveUpload, useDocument, useDocuments } from "@/lib/api-adapter";
-import { useCorrections, useDestinations } from "@/lib/adapters/workspace";
+import { documentKey, normalizeDocument, reconcile, saveUpload, useDocument, useDocuments } from "@/lib/api-adapter";
+import { useDestinations } from "@/lib/adapters/workspace";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatQuantity } from "@/lib/format";
 import { MoneyCell } from "@/components/ui/MoneyCell";
@@ -51,16 +51,21 @@ function Workbench({ doc, duplicate }: { doc: LineWiseDocument; duplicate: boole
   const [editing, setEditing] = useState(() => doc.status === "NEEDS_REVIEW" || !!doc.imputed.length || reconcile(doc) !== doc.total);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
-  const [changes] = useCorrections();
-  const edited = changes[doc.ticketId ?? ""] || changes[doc.uploadId ?? ""] || changes[doc.id];
+  const [showOriginal, setShowOriginal] = useState(false);
   const client = useQueryClient();
+  const originalDoc = doc.originalExtraction && doc.ticketId
+    ? normalizeDocument({ id: doc.uploadId ?? doc.id, status: "saved", parse_result: doc.originalExtraction })
+    : null;
   async function file() {
     if (!doc.uploadId || doc.ticketId || saving) return;
     setSaving(true);
     setError(false);
     try {
-      await saveUpload(doc.uploadId);
-      await client.invalidateQueries({ queryKey: documentKey });
+      await saveUpload(doc.uploadId, doc);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: documentKey }),
+        client.invalidateQueries({ queryKey: ["stats"] }),
+      ]);
     } catch { setError(true); }
     finally { setSaving(false); }
   }
@@ -68,28 +73,45 @@ function Workbench({ doc, duplicate }: { doc: LineWiseDocument; duplicate: boole
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Link href="/inbox" className="lw-muted inline-flex items-center gap-2 text-xs hover:text-link"><ArrowLeft size={15}/>{s.back}</Link>
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {originalDoc && (
+          <button type="button" className="lw-btn" aria-pressed={showOriginal} onClick={() => setShowOriginal(v => !v)}>
+            <GitCompareArrows size={15}/>{s.compare}
+          </button>
+        )}
         {duplicate && <Link className="lw-btn" href={`/documents/${doc.id}?view=diff`}><GitCompareArrows size={15}/>{s.compare}</Link>}
         <DeveloperDrawer doc={doc}/>
       </div>
     </div>
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <ReceiptViewer doc={doc}/>
-      {editing ? <Editor doc={doc} close={() => setEditing(false)}/> :
-        <article className="lw-card min-w-0">
-          <ReceiptSummary doc={doc} edit={() => setEditing(true)} duplicate={duplicate}/>
-          <footer className="space-y-3 border-t p-4 sm:p-5">
-            {edited && <p className="lw-muted text-xs">{s.local}</p>}
-            {error && <p role="alert" className="text-[var(--status-error-fg)]">{s.saveError}</p>}
-            <div className="flex flex-wrap justify-end gap-2">
-              {doc.uploadId && !doc.ticketId && <button className="lw-btn mr-auto" disabled={saving} onClick={file}>
-                {saving ? <LoaderCircle size={16} className="animate-spin"/> : <Check size={16}/>}{s.saveTicket}
-              </button>}
-              <Link href="/inbox" className="lw-btn">{s.done}</Link>
-              <Link href="/inbox?upload=true" className="lw-primary"><Camera size={16}/>{s.scan}</Link>
-            </div>
-          </footer>
-        </article>}
-    </div>
+    {showOriginal && originalDoc ? (
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="min-w-0 space-y-2">
+          <span className="font-semibold text-link">{s.current}</span>
+          <ReceiptSummary doc={doc} compare={originalDoc}/>
+        </div>
+        <div className="min-w-0 space-y-2">
+          <span className="lw-muted font-semibold">{s.previous}</span>
+          <ReceiptSummary doc={originalDoc} compare={doc}/>
+        </div>
+      </div>
+    ) : (
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <ReceiptViewer doc={doc}/>
+        {editing ? <Editor doc={doc} close={() => setEditing(false)}/> :
+          <article className="lw-card min-w-0">
+            <ReceiptSummary doc={doc} edit={() => setEditing(true)} duplicate={duplicate}/>
+            <footer className="space-y-3 border-t p-4 sm:p-5">
+              {error && <p role="alert" className="text-[var(--status-error-fg)]">{s.saveError}</p>}
+              <div className="flex flex-wrap justify-end gap-2">
+                {doc.uploadId && !doc.ticketId && <button className="lw-btn mr-auto" disabled={saving} onClick={file}>
+                  {saving ? <LoaderCircle size={16} className="animate-spin"/> : <Check size={16}/>}{s.saveTicket}
+                </button>}
+                <Link href="/inbox" className="lw-btn">{s.done}</Link>
+                <Link href="/inbox?upload=true" className="lw-primary"><Camera size={16}/>{s.scan}</Link>
+              </div>
+            </footer>
+          </article>}
+      </div>
+    )}
   </div>;
 }
 
