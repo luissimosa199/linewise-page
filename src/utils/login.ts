@@ -18,7 +18,7 @@ export async function login(_state: State, formData: FormData): Promise<State> {
     if (!token) return { error: "No pudimos iniciar sesión." };
   } catch { return { error: "No pudimos conectar con el servidor." }; }
   (await cookies()).set("token", token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 30 * 24 * 60 * 60 });
-  redirect("/dashboard");
+  redirect("/inbox");
 }
 export async function logout() {
   (await cookies()).delete("token");

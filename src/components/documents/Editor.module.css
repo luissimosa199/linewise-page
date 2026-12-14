@@ -1,0 +1,33 @@
+.grid {
+  container-type: inline-size;
+}
+
+.row, .amounts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.row > :first-child {
+  grid-column: span 2;
+}
+
+.grid input[type="number"] {
+  appearance: textfield;
+}
+
+.grid input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+@container (min-width: 530px) {
+  .row {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, .85fr) repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  .row > :first-child {
+    grid-column: span 1;
+  }
+
+  .amounts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
