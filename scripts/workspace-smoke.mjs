@@ -65,7 +65,11 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     }
     if (path === "/profile") return send({ username: "test@example.com", userId: "test" });
     if (path === "/items") return send([{ ...tickets[0].ticket_items[0], ticketId }]);
-    if (path === "/tickets") return send({ tickets, total: tickets.length, limit: 10, page: 1 });
+    if (path === "/tickets") {
+      // The first bill also appears on the next page, alongside a different bill.
+      const page = Number(new URL(req.url, "http://localhost").searchParams.get("page"));
+      return send({ tickets: page === 1 ? tickets.slice(0, 1) : tickets, total: tickets.length, limit: 2, page });
+    }
     if (path.startsWith("/tickets/")) return send(tickets.find((t) => path.endsWith(t.id)) || null);
     if (path === "/stats")
       return send([
@@ -82,7 +86,7 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
       }});
       return send({ id, status: "processing" });
     }
-    if (path === "/receipt-uploads") return send(jobs);
+    if (path === "/receipt-uploads") return send([...jobs, job, { ...job, id: uploadId }]);
     if (path.endsWith("/preview") || path.endsWith("/original")) {
       res.setHeader("Content-Type", "image/png");
       return res.end(photo);
@@ -147,6 +151,10 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     await submitAuth();
     await page.waitForURL("**/inbox");
     console.log("Auth redirect, register, login OK");
+    await page.locator(`tr[data-document="${tickets[1].id}"]`).waitFor();
+    const ids = await page.locator("tr[data-document]").evaluateAll(rows => rows.map(row => row.dataset.document));
+    assert.deepEqual(ids.sort(), [ticketId, tickets[1].id, job.id].sort());
+    console.log("Overlapping ticket pages and repeated uploads render once per bill");
     for (const path of apiPaths)
       assert.equal(await page.evaluate(async url => (await fetch(url)).status, path), 200, path);
     await go("/documents/" + ticketId);
