@@ -128,9 +128,22 @@ export function useDocuments() {
     queryKey: [...documentKey, "inbox", ids],
     queryFn: async () => {
       const [tickets, uploads] = await Promise.all([readTickets(), readUploads(ids)]);
-      const saved = tickets.map(normalizeDocument);
-      const known = new Set(saved.map(doc => doc.uploadId));
-      const drafts = uploads.filter(job => !job.ticket_id && !known.has(job.id)).map(normalizeDocument);
+      // Pages can overlap when a ticket is saved mid-fetch. Keep one row per
+      // identity before matching similar receipts or aggregating spend.
+      const known = new Set<string>();
+      const saved: LineWiseDocument[] = [];
+      for (const ticket of tickets) {
+        if (known.has(ticket.id)) continue;
+        known.add(ticket.id);
+        saved.push(normalizeDocument(ticket));
+      }
+      for (const doc of saved) if (doc.uploadId) known.add(doc.uploadId);
+      const drafts: LineWiseDocument[] = [];
+      for (const job of uploads) {
+        if (job.ticket_id || known.has(job.id)) continue;
+        known.add(job.id);
+        drafts.push(normalizeDocument(job));
+      }
       return [...drafts, ...saved];
     },
     select: useCallback((docs: LineWiseDocument[]) => {
