@@ -1,0 +1,60 @@
+export interface LineItem {
+  name: string;
+  quantity: number;
+  price: number;
+  total: number;
+}
+
+export interface Adjustment {
+  name: string;
+  total: number;
+}
+
+export type DocumentStatus = "VERIFIED" | "NEEDS_REVIEW" | "PROCESSING" | "FAILED" | "DUPLICATE";
+
+export interface LineWiseDocument {
+  id: string;
+  uploadId?: string;
+  ticketId?: string;
+  originalUrl?: string;
+  previewUrl?: string;
+  vendor: string;
+  date: string;
+  address: string;
+  paymentMethod: string;
+  taxId: string;
+  currency: string;
+  category: string;
+  items: LineItem[];
+  adjustments: Adjustment[];
+  total: number;
+  taxes: number;
+  perceptions: number;
+  discounts: number;
+  status: DocumentStatus;
+  imputed: string[];
+  duplicateOf?: string;
+  synced: boolean;
+  raw: unknown;
+}
+
+type Field = string | null;
+export interface ReceiptStatus {
+  id: string;
+  status: "uploading" | "awaiting_parser" | "processing" | "saved" | "failed";
+  parse_error?: Field;
+  ticket_id?: Field;
+  parse_result?: {
+    tickets: {
+      supermarket: Field;
+      address: Field;
+      date: Field;
+      payment_method: Field;
+      total_amount: Field;
+      currency?: Field;
+      tax_id?: Field;
+    }[];
+    items: { name: Field; quantity: Field; price: Field; total: Field }[];
+    adjustments: { name: Field; total: Field }[];
+  } | null;
+}
