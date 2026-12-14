@@ -1,0 +1,163 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { ArrowLeft, Camera, Check, GitCompareArrows, LoaderCircle, Pencil, ScanLine } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { documentKey, reconcile, saveUpload, useDocument, useDocuments } from "@/lib/api-adapter";
+import { useCorrections, useDestinations } from "@/lib/adapters/workspace";
+import { useI18n } from "@/lib/i18n";
+import { formatDate, formatQuantity } from "@/lib/format";
+import { MoneyCell } from "@/components/ui/MoneyCell";
+import { StatusBadge } from "@/components/ui/status-badges";
+import type { LineWiseDocument } from "@/types/linewise";
+import ReceiptViewer from "./ReceiptViewer";
+import DeveloperDrawer from "./DeveloperDrawer";
+import Editor from "./Editor";
+import { useDocumentStrings } from "./strings";
+
+export default function DocumentDetail({ id, diff }: { id: string; diff: boolean }) {
+  const s = useDocumentStrings();
+  const { data, isPending, refetch } = useDocument(id);
+  const inbox = useDocuments();
+  const otherId = inbox.data?.find(doc => doc.id === id)?.duplicateOf;
+  const other = inbox.data?.find(doc => doc.id === otherId);
+  const processing = data?.status === "PROCESSING";
+  if (!data || processing || data.status === "FAILED") return <div role="status" className="lw-card mx-auto max-w-xl space-y-4 p-8 text-center">
+    {isPending || processing ? <LoaderCircle className="mx-auto animate-spin text-link"/> : <ScanLine className="mx-auto"/>}
+    <h1 className="font-semibold">{isPending ? s.loading : processing ? s.processing : data ? s.failed : s.unavailable}</h1>
+    {processing && <p className="lw-muted">{s.background}</p>}
+    <div className="flex flex-wrap justify-center gap-2">
+      <Link href="/inbox" className="lw-btn">{s.back}</Link>
+      {!isPending && !data && <button className="lw-primary" onClick={() => refetch()}>{s.retry}</button>}
+      {data && !processing && <Link href="/inbox?upload=true" className="lw-primary">{s.scan}</Link>}
+    </div>
+  </div>;
+  if (diff) return <div className="space-y-4">
+    <Link className="lw-btn" href={`/documents/${id}`}><ArrowLeft size={16}/>{s.summary}</Link>
+    <h1 className="lw-title">{s.compare}</h1>
+    {other ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      {[data, other].map((doc,i) => <div key={doc.id} className="min-w-0 space-y-2">
+        <Link className="font-semibold text-link" href={`/documents/${doc.id}`}>{i ? s.previous : s.current}</Link>
+        <ReceiptSummary doc={doc} compare={i ? data : other}/>
+      </div>)}
+    </div> : <p>{inbox.isPending ? s.loading : s.noDuplicate}</p>}
+  </div>;
+  return <Workbench doc={data} duplicate={!!other}/>;
+}
+
+function Workbench({ doc, duplicate }: { doc: LineWiseDocument; duplicate: boolean }) {
+  const s = useDocumentStrings();
+  const [editing, setEditing] = useState(() => doc.status === "NEEDS_REVIEW" || !!doc.imputed.length || reconcile(doc) !== doc.total);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  const [changes] = useCorrections();
+  const edited = changes[doc.ticketId ?? ""] || changes[doc.uploadId ?? ""] || changes[doc.id];
+  const client = useQueryClient();
+  async function file() {
+    if (!doc.uploadId || doc.ticketId || saving) return;
+    setSaving(true);
+    setError(false);
+    try {
+      await saveUpload(doc.uploadId);
+      await client.invalidateQueries({ queryKey: documentKey });
+    } catch { setError(true); }
+    finally { setSaving(false); }
+  }
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <Link href="/inbox" className="lw-muted inline-flex items-center gap-2 text-xs hover:text-link"><ArrowLeft size={15}/>{s.back}</Link>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {duplicate && <Link className="lw-btn" href={`/documents/${doc.id}?view=diff`}><GitCompareArrows size={15}/>{s.compare}</Link>}
+        <DeveloperDrawer doc={doc}/>
+      </div>
+    </div>
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <ReceiptViewer doc={doc}/>
+      {editing ? <Editor doc={doc} close={() => setEditing(false)}/> :
+        <article className="lw-card min-w-0">
+          <ReceiptSummary doc={doc} edit={() => setEditing(true)} duplicate={duplicate}/>
+          <footer className="space-y-3 border-t p-4 sm:p-5">
+            {edited && <p className="lw-muted text-xs">{s.local}</p>}
+            {error && <p role="alert" className="text-[var(--status-error-fg)]">{s.saveError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              {doc.uploadId && !doc.ticketId && <button className="lw-btn mr-auto" disabled={saving} onClick={file}>
+                {saving ? <LoaderCircle size={16} className="animate-spin"/> : <Check size={16}/>}{s.saveTicket}
+              </button>}
+              <Link href="/inbox" className="lw-btn">{s.done}</Link>
+              <Link href="/inbox?upload=true" className="lw-primary"><Camera size={16}/>{s.scan}</Link>
+            </div>
+          </footer>
+        </article>}
+    </div>
+  </div>;
+}
+
+function ReceiptSummary({ doc, edit, compare, duplicate }: {
+  doc: LineWiseDocument;
+  edit?: () => void;
+  compare?: LineWiseDocument;
+  duplicate?: boolean;
+}) {
+  const s = useDocumentStrings();
+  const { locale, t } = useI18n();
+  const [destinations] = useDestinations();
+  const money = (amount: number) => <MoneyCell amount={amount} currency={doc.currency}/>;
+  const subtotal = doc.items.reduce((sum, item) => sum + Math.round(item.total * 100), 0) / 100;
+  const names = { sheets: "Google Sheets", drive: "Google Drive", s3: "S3", qbo: "QuickBooks", netsuite: "NetSuite", webhook: "Webhook" };
+  function highlight(field: keyof LineWiseDocument) {
+    return compare && doc[field] !== compare[field] ? "bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]" : "";
+  }
+  return <div className={compare ? "lw-card" : ""}>
+    <div className="space-y-3 border-b p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {doc.total !== reconcile(doc) ? <StatusBadge status="error"/> :
+            doc.imputed.length ? <StatusBadge status="imputed"/> :
+            doc.status === "NEEDS_REVIEW" ? <StatusBadge status="warning">{t("review")}</StatusBadge> : <StatusBadge status="verified"/>}
+          {duplicate && <StatusBadge status="warning"/>}
+        </div>
+        {edit && <button onClick={edit} className="lw-btn text-muted-foreground"><Pencil size={14}/>{s.edit}</button>}
+      </div>
+      <h1 className={"lw-title break-words " + highlight("vendor")}>{doc.vendor || "—"}</h1>
+      <div className="lw-muted flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className={highlight("taxId")}>{s.taxId} <span className="break-all font-mono">{doc.taxId || "—"}</span></span>
+        {doc.category && <span className={highlight("category")}>{doc.category}</span>}
+        <time className={"ml-auto text-right " + highlight("date")}>{formatDate(doc.date, locale)}</time>
+      </div>
+      {(doc.address || doc.paymentMethod) && <p className="lw-muted break-words text-xs">{[doc.address,doc.paymentMethod].filter(Boolean).join(" · ")}</p>}
+    </div>
+    <div className="p-4 sm:p-5">
+      <h2 className="lw-muted mb-2 text-[11px] font-semibold uppercase tracking-wider">{s.items} ({doc.items.length})</h2>
+      <ul className="divide-y divide-border">
+        {doc.items.map((item,i) => <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-3 text-[13px]">
+          <div className="min-w-0 flex-1 basis-32">
+            <div className="break-words font-medium">{item.name || "—"}</div>
+            <div className="lw-muted mt-1 flex flex-wrap items-center gap-1 text-xs tabular-nums">{formatQuantity(item.quantity, locale)} × {money(item.price)}</div>
+          </div>
+          <span className="ml-auto font-semibold">{money(item.total)}</span>
+        </li>)}
+      </ul>
+      <dl className="mt-2 space-y-2 border-t pt-4 text-[13px]">
+        {([["subtotal",subtotal],["taxes",doc.taxes],["perceptions",doc.perceptions],["discounts",-doc.discounts],["total",doc.total]] as const).map(([key,value]) =>
+          (value || key === "subtotal" || key === "total") ? <div key={key} className={"flex flex-wrap justify-between gap-1 " + (key === "total" ? "border-t pt-3 text-lg font-bold " + highlight("total") : "lw-muted")}>
+            <dt>{s[key]}</dt><dd className="ml-auto">{money(value)}</dd>
+          </div> : null)}
+      </dl>
+      {doc.adjustments.length > 0 && <details className="lw-muted mt-3 text-xs">
+        <summary className="cursor-pointer">{s.discounts} · {s.taxes}</summary>
+        {doc.adjustments.map((row,i) => <div key={i} className="mt-2 flex flex-wrap justify-between gap-2">
+          <span className="break-words">{row.name}</span>{money(row.total)}
+        </div>)}
+      </details>}
+      {!compare && <div className="mt-5 space-y-2">
+        <h2 className="lw-muted text-[11px] font-semibold uppercase tracking-wider">{s.destinations}</h2>
+        <div className="flex flex-wrap gap-2">
+          <span className="lw-badge">{doc.ticketId && <Check size={14}/>}{doc.ticketId ? s.saved : s.unsaved}</span>
+          {(Object.keys(names) as (keyof typeof names)[]).filter(key => destinations[key]).map(key =>
+            <Link key={key} href="/destinations" className="lw-badge">{names[key]} · {s.preview}</Link>)}
+        </div>
+      </div>}
+    </div>
+  </div>;
+}

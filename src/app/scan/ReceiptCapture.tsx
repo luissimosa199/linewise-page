@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Camera, Files } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 // Vercel Functions cap request bodies at 4.5 MB; keep uploads comfortably under that limit.
@@ -128,7 +129,49 @@ function ReceiptPreview({ photo, completed }: { photo: SelectedPhoto; completed:
   );
 }
 
-export default function ReceiptCapture() {
+type PickerProps = {
+  onFiles: (files: File[]) => void;
+  cameraLabel: string;
+  galleryLabel: string;
+  disabled?: boolean;
+};
+
+// Both capture surfaces use the same compression, idempotency and multipart contract.
+export function postPhoto(file: File, id: string) {
+  const form = new FormData();
+  form.append("photo", file);
+  return fetch("/api/receipt-uploads", {
+    method: "POST",
+    headers: { "Idempotency-Key": id },
+    body: form,
+  });
+}
+
+export async function uploadPhoto(raw: File, id: string) {
+  const file = await prepareForUpload(raw);
+  if (!acceptedTypes.split(",").includes(file.type) || file.size > maxUploadBytes) {
+    throw new Error("INVALID_IMAGE");
+  }
+  return postPhoto(file, id);
+}
+
+export default function ReceiptCapture(props: Partial<PickerProps> = {}) {
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
+  if (!props.onFiles) return <StandaloneCapture />;
+  function select(input: HTMLInputElement) {
+    if (input.files?.length) props.onFiles?.(Array.from(input.files));
+    input.value = "";
+  }
+  return <div className="flex flex-wrap justify-center gap-2">
+    <input hidden ref={camera} type="file" accept="image/*" capture="environment" onChange={e => select(e.currentTarget)} />
+    <input hidden ref={gallery} type="file" accept="image/*,.pdf,.zip" multiple onChange={e => select(e.currentTarget)} />
+    <button className="lw-btn lw-primary" type="button" disabled={props.disabled} onClick={() => camera.current?.click()}><Camera size={16} />{props.cameraLabel}</button>
+    <button className="lw-btn" type="button" disabled={props.disabled} onClick={() => gallery.current?.click()}><Files size={16} />{props.galleryLabel}</button>
+  </div>;
+}
+
+function StandaloneCapture() {
   const [photo, setPhoto] = useState<SelectedPhoto>();
   const [preparing, setPreparing] = useState(false);
   const [sending, setSending] = useState(false);
@@ -216,19 +259,11 @@ export default function ReceiptCapture() {
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!photo || sending || savedId) return;
-    const form = new FormData();
-    form.append("photo", photo.file);
     setSending(true);
     setError("");
 
     try {
-      const response = await fetch("/api/receipt-uploads", {
-        method: "POST",
-        headers: {
-          "Idempotency-Key": photo.id,
-        },
-        body: form,
-      });
+      const response = await postPhoto(photo.file, photo.id);
       if (!response.ok) {
         if (response.status === 401) {
           setError("Tu sesión ha vencido. Ingresá nuevamente.");

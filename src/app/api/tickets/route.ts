@@ -4,7 +4,8 @@ import { NextRequest } from "next/server";
 export async function GET(request: NextRequest) {
   const token = (await cookies()).get("token")?.value;
   if (!token) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  const page = request.nextUrl.searchParams.get("page");
+  const requested = Number(request.nextUrl.searchParams.get("page"));
+  const page = Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
 
   try {
     const response = await fetch(
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
 
     const totalTickets = data.total;
 
-    const hasNextPage = Number(page || "2") * 10 < totalTickets;
+    const hasNextPage = page * 10 < totalTickets;
 
     // Include the hasNextPage property in the response
     return Response.json({ ...data, hasNextPage });
