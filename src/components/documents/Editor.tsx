@@ -1,7 +1,9 @@
 import { useState, type ComponentProps } from "react";
-import { ArrowLeft, Plus, Sparkles, Trash2 } from "lucide-react";
-import { useCorrections, useRules } from "@/lib/adapters/workspace";
-import { reconcile } from "@/lib/api-adapter";
+import { ArrowLeft, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRules } from "@/lib/adapters/workspace";
+import { documentKey, reconcile, saveDocument } from "@/lib/api-adapter";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/status-badges";
@@ -35,10 +37,13 @@ function LineInput({ value, onChange, ...props }: ComponentProps<"input">) {
 export default function Editor({ doc, close }: { doc: LineWiseDocument; close: () => void }) {
   const s = useDocumentStrings();
   const { locale } = useI18n();
-  const [, setCorrections] = useCorrections();
+  const router = useRouter();
+  const client = useQueryClient();
   const [, setRules] = useRules();
   const [draft, setDraft] = useState(doc);
   const [override, setOverride] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [ruleState, setRuleState] = useState<"saved" | "dismissed" | null>(null);
   const [popover, setPopover] = useState("");
   const calculated = reconcile(draft);
@@ -91,15 +96,37 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
       ...old.filter(rule => rule.vendor.toLowerCase() !== vendor.toLowerCase())]);
     setRuleState("saved");
   }
-  const canSave = !!draft.items.length && !imputed && (!mismatch || override);
-  return <form className="min-w-0 space-y-4" onSubmit={event => {
+  const canSave = !!draft.items.length && !imputed && (!mismatch || override) && !saving;
+  async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!canSave) return;
-    const corrected: LineWiseDocument = { ...draft, vendor: draft.vendor.trim(), category: draft.category.trim(),
-      raw: null, status: mismatch ? "NEEDS_REVIEW" : "VERIFIED" };
-    setCorrections(old => ({ ...old, [doc.ticketId ?? doc.uploadId ?? doc.id]: corrected }));
-    close();
-  }}>
+    setSaving(true);
+    setSaveError(false);
+    const corrected: LineWiseDocument = {
+      ...draft,
+      vendor: draft.vendor.trim(),
+      category: draft.category.trim(),
+      raw: doc.raw,
+      status: mismatch ? "NEEDS_REVIEW" : "VERIFIED",
+    };
+    const key = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+    try {
+      const saved = await saveDocument(corrected, key);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: documentKey }),
+        client.invalidateQueries({ queryKey: ["stats"] }),
+      ]);
+      if (!doc.ticketId && saved.ticket_id && saved.ticket_id !== doc.id) {
+        router.replace(`/documents/${saved.ticket_id}`);
+      }
+      close();
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <form className="min-w-0 space-y-4" onSubmit={handleSubmit}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h1 className="lw-title">{s.adjust}</h1>
       <button type="button" className="lw-btn" onClick={close}><ArrowLeft size={15}/>{s.cancel}</button>
@@ -180,11 +207,13 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
         {money(draft.items.reduce((sum,row) => sum + Math.round(row.total * 100),0)/100)} + {money(draft.taxes)} + {money(draft.perceptions)} − {money(draft.discounts)} = {money(calculated)}
       </div>
       {override && <p role="status" className="text-xs text-[var(--status-warning-fg)]">{s.overrideMessage}</p>}
-      <p className="lw-muted text-xs">{s.local}</p>
+      {saveError && <p role="alert" className="text-xs text-[var(--status-error-fg)]">{s.saveError}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="lw-btn" disabled={!mismatch} onClick={() => patch({total:calculated})}>{s.recalc}</button>
-        <button type="button" className="lw-btn" disabled={!mismatch} aria-pressed={override} onClick={() => setOverride(!override)}>{s.override}</button>
-        <button type="submit" className="lw-primary" disabled={!canSave}>{s.save}</button>
+        <button type="button" className="lw-btn" disabled={!mismatch || saving} onClick={() => patch({total:calculated})}>{s.recalc}</button>
+        <button type="button" className="lw-btn" disabled={!mismatch || saving} aria-pressed={override} onClick={() => setOverride(!override)}>{s.override}</button>
+        <button type="submit" className="lw-primary" disabled={!canSave}>
+          {saving && <LoaderCircle size={14} className="animate-spin"/>}{s.save}
+        </button>
       </div>
     </section>
   </form>;

@@ -18,10 +18,17 @@ async function readStats() {
   const data = (key: string) => stats.find((stat) => stat.id === key)?.data;
   const first = data("FIRST_SCAN_DATE");
   const common = data("MOST_FREQUENTLY_BOUGHT_ITEM");
+  const spent = data("TOTAL_SPENT");
+  const byCurrency = Array.isArray(spent)
+    ? (spent as Array<{ currency: string; total: number }>)
+        .filter((row) => typeof row?.currency === "string" && Number.isFinite(Number(row?.total)))
+        .map((row) => [row.currency, Math.round(Number(row.total) * 100)] as const)
+    : [];
   return {
     count: Number(data("TOTAL_COUNT") ?? 0),
     first: typeof first === "string" ? first : "",
     common: Array.isArray(common) ? String(common[0]?.name ?? "") : "",
+    byCurrency,
   };
 }
 
@@ -34,10 +41,11 @@ export default function Analytics() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const saved = (docs.data ?? []).filter((doc) => doc.ticketId);
-  const totals = new Map<string, number>();
-  // /stats reports ungrouped sums. Only aggregate monetary values from individual tickets.
-  for (const doc of saved) {
-    totals.set(doc.currency, (totals.get(doc.currency) ?? 0) + Math.round(doc.total * 100));
+  const totals = new Map<string, number>(stats.data?.byCurrency ?? []);
+  if (!totals.size) {
+    for (const doc of saved) {
+      totals.set(doc.currency, (totals.get(doc.currency) ?? 0) + Math.round(doc.total * 100));
+    }
   }
   const rows = saved.filter((doc) => !currency || doc.currency === currency);
   const headers = [l.date, l.vendor, l.category, l.currency, l.discounts, l.total];

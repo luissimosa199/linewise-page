@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { Inbox, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useDocuments } from "@/lib/api-adapter";
-import { useCorrections } from "@/lib/adapters/workspace";
 import { useI18n } from "@/lib/i18n";
 import type { SearchResultItem } from "@/types";
 import type { LineWiseDocument } from "@/types/linewise";
@@ -29,9 +28,8 @@ function belongs(doc: LineWiseDocument, tab: Tab) {
 function Metrics({ docs }: { docs: LineWiseDocument[] }) {
   const { locale } = useI18n();
   const m = useInboxMessages();
-  const [edits] = useCorrections();
   const done = docs.filter(d => d.status !== "PROCESSING");
-  const verified = done.filter(d => d.status === "VERIFIED" && !edits[d.id] && !(d.uploadId && edits[d.uploadId]));
+  const verified = done.filter(d => d.status === "VERIFIED" && !(d.raw as { review_decisions?: { reviewed_by?: string } })?.review_decisions?.reviewed_by);
   const now = new Date();
   const saved = docs.filter(d => {
     if (!d.synced) return false;
