@@ -7,7 +7,7 @@ import { Inbox, Cable, Waypoints, Workflow, ChartNoAxesCombined, Webhook, Braces
   Settings, Plus, Search, PanelLeft, ChevronRight, LogOut, Menu } from "lucide-react";
 import { LineWiseLogo } from "@/components/LineWiseLogo";
 import { LanguageThemeControls, useI18n } from "@/lib/i18n";
-import { useDocuments } from "@/lib/api-adapter";
+import { useInboxSummary } from "@/lib/api-adapter";
 import { useLocal } from "@/lib/adapters/workspace";
 import { logout } from "@/utils/login";
 import { CommandPalette, type Command } from "./CommandPalette";
@@ -35,8 +35,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, collapse] = useLocal("collapsed", false);
   const [dev, expand] = useLocal("developers", false);
   const [palette, open] = useState(false);
-  const { data } = useDocuments();
-  const count = data?.filter(doc => doc.status === "NEEDS_REVIEW" || doc.status === "FAILED").length;
+  const { summary } = useInboxSummary();
+  const count = summary.needsReviewCount;
   const label = commands.find(item => item.href === path)?.key ?? "document";
 
   useEffect(() => {

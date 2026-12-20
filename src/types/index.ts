@@ -21,6 +21,17 @@ export interface Ticket {
   payment_method: string;
   og_ticket_url: string;
   supermarket: "DISCO" | "JUMBO" | "EASY" | "COTO";
+  currency?: string;
+  tax_id?: string;
+  category?: string;
+  taxes?: number;
+  perceptions?: number;
+  review_status?: string;
+  review_decisions?: Record<string, unknown>;
+  provenance?: Record<string, unknown>;
+  receipt_upload_id?: string | null;
+  revision?: number;
+  original_extraction?: unknown;
   error?: string;
 }
 
@@ -41,11 +52,22 @@ export interface SearchResultItem {
   ticketId: string;
 }
 
+export interface TicketsSummary {
+  total_all: number;
+  needs_review_count: number;
+  verified_count: number;
+  touchless_count: number;
+  synced_this_month: number;
+  currencies: string[];
+}
+
 export interface TicketsRequest {
   tickets: Ticket[];
   total: number;
   page: number;
   limit: number;
+  hasNextPage?: boolean;
+  summary?: TicketsSummary;
   error?: string;
 }
 

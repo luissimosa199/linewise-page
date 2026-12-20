@@ -15,7 +15,16 @@ function UserAgentTracker({ user_agent_id }: { user_agent_id?: string }) {
 
 function Providers({ children, user_agent_id }: ProvidersProps) {
   const [client] = useState(
-    new QueryClient({ defaultOptions: { queries: { staleTime: 60 * 1000 } } })
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 45 * 1000,
+            refetchOnWindowFocus: true,
+            refetchOnReconnect: true,
+          },
+        },
+      })
   );
 
   return (

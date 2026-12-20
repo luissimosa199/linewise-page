@@ -7,37 +7,50 @@ import { Download } from "lucide-react";
 import { MoneyCell } from "@/components/ui/MoneyCell";
 import { useI18n } from "@/lib/i18n";
 import { formatDate } from "@/lib/format";
-import { useDocuments } from "@/lib/api-adapter";
+import { useAllSavedDocuments } from "@/lib/api-adapter";
+import { statsQueryKey } from "@/lib/inbox-query";
 import { Region, useLabels } from "../settings/shared";
 import { delimiter, downloadDigest } from "./export";
 
-async function readStats() {
-  const res = await fetch("/api/stats", { cache: "no-store" });
+async function readStats(signal?: AbortSignal) {
+  const res = await fetch("/api/stats", { cache: "no-store", signal });
   if (!res.ok) throw new Error(String(res.status));
   const stats: Array<{ id: string; data: unknown }> = await res.json();
   const data = (key: string) => stats.find((stat) => stat.id === key)?.data;
   const first = data("FIRST_SCAN_DATE");
   const common = data("MOST_FREQUENTLY_BOUGHT_ITEM");
+  const spent = data("TOTAL_SPENT");
+  const byCurrency = Array.isArray(spent)
+    ? (spent as Array<{ currency: string; total: number }>)
+        .filter((row) => typeof row?.currency === "string" && Number.isFinite(Number(row?.total)))
+        .map((row) => [row.currency, Math.round(Number(row.total) * 100)] as const)
+    : [];
   return {
     count: Number(data("TOTAL_COUNT") ?? 0),
     first: typeof first === "string" ? first : "",
     common: Array.isArray(common) ? String(common[0]?.name ?? "") : "",
+    byCurrency,
   };
 }
 
 export default function Analytics() {
-  const { locale } = useI18n();
+  const { account, locale } = useI18n();
   const l = useLabels();
-  const docs = useDocuments();
-  const stats = useQuery({ queryKey: ["stats"], queryFn: readStats, retry: 1 });
+  const docs = useAllSavedDocuments();
+  const stats = useQuery({
+    queryKey: statsQueryKey(account),
+    queryFn: ({ signal }) => readStats(signal),
+    retry: 1,
+  });
   const [currency, choose] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const saved = (docs.data ?? []).filter((doc) => doc.ticketId);
-  const totals = new Map<string, number>();
-  // /stats reports ungrouped sums. Only aggregate monetary values from individual tickets.
-  for (const doc of saved) {
-    totals.set(doc.currency, (totals.get(doc.currency) ?? 0) + Math.round(doc.total * 100));
+  const totals = new Map<string, number>(stats.data?.byCurrency ?? []);
+  if (!totals.size) {
+    for (const doc of saved) {
+      totals.set(doc.currency, (totals.get(doc.currency) ?? 0) + Math.round(doc.total * 100));
+    }
   }
   const rows = saved.filter((doc) => !currency || doc.currency === currency);
   const headers = [l.date, l.vendor, l.category, l.currency, l.discounts, l.total];

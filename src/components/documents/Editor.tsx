@@ -1,13 +1,22 @@
 import { useState, type ComponentProps } from "react";
-import { ArrowLeft, Plus, Sparkles, Trash2 } from "lucide-react";
-import { useCorrections, useRules } from "@/lib/adapters/workspace";
-import { reconcile } from "@/lib/api-adapter";
+import { ArrowLeft, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRules } from "@/lib/adapters/workspace";
+import { invalidateAccountDocuments, reconcile, saveDocument } from "@/lib/api-adapter";
+import { reconcileWorkbenchDraft } from "@/lib/inbox-query";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/status-badges";
 import type { LineItem, LineWiseDocument } from "@/types/linewise";
 import { useDocumentStrings } from "./strings";
 import styles from "./Editor.module.css";
+
+function nextIdempotencyKey() {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Math.random().toString(36).slice(2)}-${performance.now()}`;
+}
 
 function calendarDay(date: string) {
   const local = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/.exec(date);
@@ -34,11 +43,20 @@ function LineInput({ value, onChange, ...props }: ComponentProps<"input">) {
 
 export default function Editor({ doc, close }: { doc: LineWiseDocument; close: () => void }) {
   const s = useDocumentStrings();
-  const { locale } = useI18n();
-  const [, setCorrections] = useCorrections();
+  const { account, locale } = useI18n();
+  const router = useRouter();
+  const client = useQueryClient();
   const [, setRules] = useRules();
-  const [draft, setDraft] = useState(doc);
+  const [localDraft, setLocalDraft] = useState<LineWiseDocument | null>(null);
+  const isDirty = localDraft !== null;
+  const draft = reconcileWorkbenchDraft({
+    currentDraft: localDraft ?? doc,
+    incomingDoc: doc,
+    isDirty,
+  });
   const [override, setOverride] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [ruleState, setRuleState] = useState<"saved" | "dismissed" | null>(null);
   const [popover, setPopover] = useState("");
   const calculated = reconcile(draft);
@@ -46,9 +64,10 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
   const mismatch = difference !== 0;
   const money = (amount: number) => formatMoney(amount, draft.currency, locale);
   const imputed = draft.imputed.length > 0;
+
   function patch(change: Partial<LineWiseDocument>) {
     setOverride(false);
-    setDraft(old => ({ ...old, ...change }));
+    setLocalDraft((old) => ({ ...(old ?? doc), ...change }));
   }
   function updateItem(index: number, key: keyof LineItem, value: string) {
     const items = draft.items.slice();
@@ -91,15 +110,35 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
       ...old.filter(rule => rule.vendor.toLowerCase() !== vendor.toLowerCase())]);
     setRuleState("saved");
   }
-  const canSave = !!draft.items.length && !imputed && (!mismatch || override);
-  return <form className="min-w-0 space-y-4" onSubmit={event => {
+  const canSave = !!draft.items.length && !imputed && (!mismatch || override) && !saving;
+  async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!canSave) return;
-    const corrected: LineWiseDocument = { ...draft, vendor: draft.vendor.trim(), category: draft.category.trim(),
-      raw: null, status: mismatch ? "NEEDS_REVIEW" : "VERIFIED" };
-    setCorrections(old => ({ ...old, [doc.ticketId ?? doc.uploadId ?? doc.id]: corrected }));
-    close();
-  }}>
+    setSaving(true);
+    setSaveError(false);
+    const corrected: LineWiseDocument = {
+      ...draft,
+      vendor: draft.vendor.trim(),
+      category: draft.category.trim(),
+      raw: doc.raw,
+      status: mismatch ? "NEEDS_REVIEW" : "VERIFIED",
+    };
+    const key = nextIdempotencyKey();
+    try {
+      const saved = await saveDocument(corrected, key);
+      setLocalDraft(null);
+      await invalidateAccountDocuments(client, account, saved.ticket_id);
+      if (!doc.ticketId && saved.ticket_id && saved.ticket_id !== doc.id) {
+        router.replace(`/documents/${saved.ticket_id}`);
+      }
+      close();
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <form className="min-w-0 space-y-4" data-dirty={isDirty ? "true" : "false"} onSubmit={handleSubmit}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h1 className="lw-title">{s.adjust}</h1>
       <button type="button" className="lw-btn" onClick={close}><ArrowLeft size={15}/>{s.cancel}</button>
@@ -180,11 +219,13 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
         {money(draft.items.reduce((sum,row) => sum + Math.round(row.total * 100),0)/100)} + {money(draft.taxes)} + {money(draft.perceptions)} − {money(draft.discounts)} = {money(calculated)}
       </div>
       {override && <p role="status" className="text-xs text-[var(--status-warning-fg)]">{s.overrideMessage}</p>}
-      <p className="lw-muted text-xs">{s.local}</p>
+      {saveError && <p role="alert" className="text-xs text-[var(--status-error-fg)]">{s.saveError}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="lw-btn" disabled={!mismatch} onClick={() => patch({total:calculated})}>{s.recalc}</button>
-        <button type="button" className="lw-btn" disabled={!mismatch} aria-pressed={override} onClick={() => setOverride(!override)}>{s.override}</button>
-        <button type="submit" className="lw-primary" disabled={!canSave}>{s.save}</button>
+        <button type="button" className="lw-btn" disabled={!mismatch || saving} onClick={() => patch({total:calculated})}>{s.recalc}</button>
+        <button type="button" className="lw-btn" disabled={!mismatch || saving} aria-pressed={override} onClick={() => setOverride(!override)}>{s.override}</button>
+        <button type="submit" className="lw-primary" disabled={!canSave}>
+          {saving && <LoaderCircle size={14} className="animate-spin"/>}{s.save}
+        </button>
       </div>
     </section>
   </form>;
