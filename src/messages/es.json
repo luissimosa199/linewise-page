@@ -85,7 +85,20 @@
     "session": "Tu sesión ha caducado. Inicia sesión para continuar.",
     "sendError": "No se pudo subir el archivo. Reintenta o quítalo para continuar.",
     "inInbox": "Cargas en tu bandeja",
-    "signIn": "Iniciar sesión"
+    "signIn": "Iniciar sesión",
+    "sort": "Orden",
+    "sortDateDesc": "Más recientes",
+    "sortDateAsc": "Más antiguos",
+    "sortTotalDesc": "Mayor importe",
+    "sortTotalAsc": "Menor importe",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "page": "Página",
+    "of": "de",
+    "perPage": "Por página",
+    "exportFiltered": "Exportar CSV",
+    "exporting": "Exportando…",
+    "exportError": "No se pudieron exportar los documentos. Inténtalo de nuevo."
   },
   "documents": {
     "loading": "Abriendo documento…",

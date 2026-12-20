@@ -1,12 +1,12 @@
 "use client";
 import { Plus, Trash2 } from "lucide-react";
 import { useRules } from "@/lib/adapters/workspace";
-import { useDocuments } from "@/lib/api-adapter";
+import { useInboxSummary } from "@/lib/api-adapter";
 import { useLabels } from "../settings/shared";
 
 export default function Rules() {
   const [rules, setRules] = useRules();
-  const { data } = useDocuments();
+  const { recentVendors } = useInboxSummary();
   const l = useLabels();
   return (
     <div className="space-y-5">
@@ -34,7 +34,7 @@ export default function Rules() {
           <input className="lw-input" required pattern=".*\S.*" name="vendor" list="vendors" />
         </label>
         <datalist id="vendors">
-          {Array.from(new Set(data?.map((doc) => doc.vendor).filter(Boolean))).map((v) => (
+          {recentVendors.map((v) => (
             <option key={v} value={v} />
           ))}
         </datalist>

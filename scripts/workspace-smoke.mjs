@@ -66,9 +66,26 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     if (path === "/profile") return send({ username: "test@example.com", userId: "test" });
     if (path === "/items") return send([{ ...tickets[0].ticket_items[0], ticketId }]);
     if (path === "/tickets") {
-      // The first bill also appears on the next page, alongside a different bill.
-      const page = Number(new URL(req.url, "http://localhost").searchParams.get("page"));
-      return send({ tickets: page === 1 ? tickets.slice(0, 1) : tickets, total: tickets.length, limit: 2, page });
+      const sp = new URL(req.url, "http://localhost").searchParams;
+      const page = Number(sp.get("page") || 1);
+      const limit = Number(sp.get("limit") || 10);
+      const startIndex = (page - 1) * limit;
+      const slice = tickets.slice(startIndex, startIndex + limit);
+      return send({
+        tickets: slice,
+        total: tickets.length,
+        limit,
+        page,
+        hasNextPage: startIndex + limit < tickets.length,
+        summary: {
+          total_all: tickets.length,
+          needs_review_count: 0,
+          verified_count: tickets.length,
+          touchless_count: tickets.length,
+          synced_this_month: tickets.length,
+          currencies: Array.from(new Set(tickets.map((t) => t.currency || "ARS"))).sort(),
+        },
+      });
     }
     if (path.startsWith("/tickets/")) return send(tickets.find((t) => path.endsWith(t.id)) || null);
     if (path === "/stats")
@@ -328,7 +345,21 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     }
 
     await page.evaluate(() => localStorage.setItem("linewise.lang","en"));
+    await go("/inbox?status=synced&sort=total_desc&limit=10");
+    await page.locator(`tr[data-document="${ticketId}"] a`).first().click();
+    await page.waitForURL("**/documents/" + ticketId);
+    await page.getByRole("link", { name: /Back to inbox/i }).first().click();
+    await page.waitForURL(/\/inbox\?.*status=synced.*sort=total_desc.*limit=10/);
+    console.log("Inbox filter/sort/limit URL state restored when returning from document detail");
+
     await go("/documents/" + job.id);
+    const vendorInput = page.locator("form[data-dirty] input").first();
+    await vendorInput.fill("Unsaved Draft Vendor");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(350);
+    assert.equal(await vendorInput.inputValue(), "Unsaved Draft Vendor");
+    console.log("Unsaved workbench edits preserved across focus refetch");
+
     await page.getByRole("button",{name:"Recalculate"}).click();
     await page.getByRole("button",{name:"Save changes"}).click();
     await page.getByRole("button",{name:"Edit", exact:true}).waitFor();

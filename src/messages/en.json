@@ -85,7 +85,20 @@
     "session": "Your session expired. Sign in to continue.",
     "sendError": "Upload failed. Retry or remove this file to continue.",
     "inInbox": "Uploaded to your inbox",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "sort": "Sort order",
+    "sortDateDesc": "Newest first",
+    "sortDateAsc": "Oldest first",
+    "sortTotalDesc": "Highest total",
+    "sortTotalAsc": "Lowest total",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page",
+    "of": "of",
+    "perPage": "Per page",
+    "exportFiltered": "Export CSV",
+    "exporting": "Exporting…",
+    "exportError": "Could not export documents. Try again."
   },
   "documents": {
     "loading": "Opening document…",

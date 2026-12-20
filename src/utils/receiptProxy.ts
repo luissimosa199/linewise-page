@@ -8,7 +8,7 @@ export async function proxyReceipt(path: string, request?: Request) {
   if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
 
   let body: BodyInit | undefined;
-  if (request && path === "") {
+  if (request && request.method === "POST" && path === "") {
     body = await request.formData();
   } else if (request && path.endsWith("/save")) {
     const raw = await request.text();
@@ -24,12 +24,16 @@ export async function proxyReceipt(path: string, request?: Request) {
       headers,
       body,
       cache: "no-store",
+      signal: request?.signal,
     });
     return new Response(response.body, {
       status: response.status,
       headers: { "Content-Type": response.headers.get("content-type") || "application/json" },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      return new Response(null, { status: 499 });
+    }
     return Response.json({ error: "Service unavailable" }, { status: 502 });
   }
 }

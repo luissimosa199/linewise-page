@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test:inbox": "node --test scripts/inbox-query.test.mjs",
     "test:workspace": "node scripts/workspace-smoke.mjs",
     "lint": "eslint ."
   },

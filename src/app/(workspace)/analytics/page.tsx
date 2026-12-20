@@ -7,12 +7,13 @@ import { Download } from "lucide-react";
 import { MoneyCell } from "@/components/ui/MoneyCell";
 import { useI18n } from "@/lib/i18n";
 import { formatDate } from "@/lib/format";
-import { useDocuments } from "@/lib/api-adapter";
+import { useAllSavedDocuments } from "@/lib/api-adapter";
+import { statsQueryKey } from "@/lib/inbox-query";
 import { Region, useLabels } from "../settings/shared";
 import { delimiter, downloadDigest } from "./export";
 
-async function readStats() {
-  const res = await fetch("/api/stats", { cache: "no-store" });
+async function readStats(signal?: AbortSignal) {
+  const res = await fetch("/api/stats", { cache: "no-store", signal });
   if (!res.ok) throw new Error(String(res.status));
   const stats: Array<{ id: string; data: unknown }> = await res.json();
   const data = (key: string) => stats.find((stat) => stat.id === key)?.data;
@@ -33,10 +34,14 @@ async function readStats() {
 }
 
 export default function Analytics() {
-  const { locale } = useI18n();
+  const { account, locale } = useI18n();
   const l = useLabels();
-  const docs = useDocuments();
-  const stats = useQuery({ queryKey: ["stats"], queryFn: readStats, retry: 1 });
+  const docs = useAllSavedDocuments();
+  const stats = useQuery({
+    queryKey: statsQueryKey(account),
+    queryFn: ({ signal }) => readStats(signal),
+    retry: 1,
+  });
   const [currency, choose] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);

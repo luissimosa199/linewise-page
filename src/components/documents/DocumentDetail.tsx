@@ -4,12 +4,22 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Camera, Check, GitCompareArrows, LoaderCircle, Pencil, ScanLine } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { documentKey, normalizeDocument, reconcile, saveUpload, useDocument, useDocuments } from "@/lib/api-adapter";
+import {
+  getInboxReturnHref,
+  invalidateAccountDocuments,
+  normalizeDocument,
+  reconcile,
+  saveUpload,
+  useAllSavedDocuments,
+  useDocument,
+} from "@/lib/api-adapter";
+import { annotateExactDuplicates, inboxScopeKey } from "@/lib/inbox-query";
 import { useDestinations } from "@/lib/adapters/workspace";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatQuantity } from "@/lib/format";
 import { MoneyCell } from "@/components/ui/MoneyCell";
 import { StatusBadge } from "@/components/ui/status-badges";
+import type { Ticket, TicketsRequest } from "@/types";
 import type { LineWiseDocument } from "@/types/linewise";
 import ReceiptViewer from "./ReceiptViewer";
 import DeveloperDrawer from "./DeveloperDrawer";
@@ -18,17 +28,35 @@ import { useDocumentStrings } from "./strings";
 
 export default function DocumentDetail({ id, diff }: { id: string; diff: boolean }) {
   const s = useDocumentStrings();
+  const { account } = useI18n();
+  const client = useQueryClient();
+  const backHref = getInboxReturnHref(account);
   const { data, isPending, refetch } = useDocument(id);
-  const inbox = useDocuments();
-  const otherId = inbox.data?.find(doc => doc.id === id)?.duplicateOf;
-  const other = inbox.data?.find(doc => doc.id === otherId);
+
+  // Check already-cached account-scoped inbox pages without triggering a full-history fetch.
+  const cachedDocs = client
+    .getQueriesData<TicketsRequest>({ queryKey: inboxScopeKey(account) })
+    .flatMap(([, page]) => page?.tickets ?? [])
+    .filter((t): t is Ticket => Boolean(t?.id));
+  const cachedUnique = Array.from(new Map(cachedDocs.map((t) => [t.id, normalizeDocument(t)])).values());
+  const cachedAnnotated = annotateExactDuplicates(cachedUnique);
+  const cachedMatchId = cachedAnnotated.find((doc) => doc.id === id)?.duplicateOf;
+
+  // Only load saved documents when explicitly viewing the side-by-side duplicate diff without a cache hit.
+  const diffLookup = useAllSavedDocuments(diff && !cachedMatchId);
+  const diffAnnotated = diff && !cachedMatchId && diffLookup.data ? annotateExactDuplicates(diffLookup.data) : [];
+  const otherId = cachedMatchId ?? diffAnnotated.find((doc) => doc.id === id)?.duplicateOf;
+  const other =
+    cachedAnnotated.find((doc) => doc.id === otherId) ??
+    diffAnnotated.find((doc) => doc.id === otherId);
+
   const processing = data?.status === "PROCESSING";
   if (!data || processing || data.status === "FAILED") return <div role="status" className="lw-card mx-auto max-w-xl space-y-4 p-8 text-center">
     {isPending || processing ? <LoaderCircle className="mx-auto animate-spin text-link"/> : <ScanLine className="mx-auto"/>}
     <h1 className="font-semibold">{isPending ? s.loading : processing ? s.processing : data ? s.failed : s.unavailable}</h1>
     {processing && <p className="lw-muted">{s.background}</p>}
     <div className="flex flex-wrap justify-center gap-2">
-      <Link href="/inbox" className="lw-btn">{s.back}</Link>
+      <Link href={backHref} className="lw-btn">{s.back}</Link>
       {!isPending && !data && <button className="lw-primary" onClick={() => refetch()}>{s.retry}</button>}
       {data && !processing && <Link href="/inbox?upload=true" className="lw-primary">{s.scan}</Link>}
     </div>
@@ -41,13 +69,14 @@ export default function DocumentDetail({ id, diff }: { id: string; diff: boolean
         <Link className="font-semibold text-link" href={`/documents/${doc.id}`}>{i ? s.previous : s.current}</Link>
         <ReceiptSummary doc={doc} compare={i ? data : other}/>
       </div>)}
-    </div> : <p>{inbox.isPending ? s.loading : s.noDuplicate}</p>}
+    </div> : <p>{diffLookup.isPending ? s.loading : s.noDuplicate}</p>}
   </div>;
-  return <Workbench doc={data} duplicate={!!other}/>;
+  return <Workbench doc={data} duplicate={!!other} backHref={backHref}/>;
 }
 
-function Workbench({ doc, duplicate }: { doc: LineWiseDocument; duplicate: boolean }) {
+function Workbench({ doc, duplicate, backHref }: { doc: LineWiseDocument; duplicate: boolean; backHref: string }) {
   const s = useDocumentStrings();
+  const { account } = useI18n();
   const [editing, setEditing] = useState(() => doc.status === "NEEDS_REVIEW" || !!doc.imputed.length || reconcile(doc) !== doc.total);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
@@ -61,17 +90,14 @@ function Workbench({ doc, duplicate }: { doc: LineWiseDocument; duplicate: boole
     setSaving(true);
     setError(false);
     try {
-      await saveUpload(doc.uploadId, doc);
-      await Promise.all([
-        client.invalidateQueries({ queryKey: documentKey }),
-        client.invalidateQueries({ queryKey: ["stats"] }),
-      ]);
+      const saved = await saveUpload(doc.uploadId, doc);
+      await invalidateAccountDocuments(client, account, saved.ticket_id);
     } catch { setError(true); }
     finally { setSaving(false); }
   }
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <Link href="/inbox" className="lw-muted inline-flex items-center gap-2 text-xs hover:text-link"><ArrowLeft size={15}/>{s.back}</Link>
+      <Link href={backHref} className="lw-muted inline-flex items-center gap-2 text-xs hover:text-link"><ArrowLeft size={15}/>{s.back}</Link>
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {originalDoc && (
           <button type="button" className="lw-btn" aria-pressed={showOriginal} onClick={() => setShowOriginal(v => !v)}>
@@ -105,7 +131,7 @@ function Workbench({ doc, duplicate }: { doc: LineWiseDocument; duplicate: boole
                 {doc.uploadId && !doc.ticketId && <button className="lw-btn mr-auto" disabled={saving} onClick={file}>
                   {saving ? <LoaderCircle size={16} className="animate-spin"/> : <Check size={16}/>}{s.saveTicket}
                 </button>}
-                <Link href="/inbox" className="lw-btn">{s.done}</Link>
+                <Link href={backHref} className="lw-btn">{s.done}</Link>
                 <Link href="/inbox?upload=true" className="lw-primary"><Camera size={16}/>{s.scan}</Link>
               </div>
             </footer>
