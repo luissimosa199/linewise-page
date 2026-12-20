@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { Download, Save, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { documentKey, saveUpload } from "@/lib/api-adapter";
+import { invalidateAccountDocuments, saveUpload } from "@/lib/api-adapter";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { LineWiseDocument } from "@/types/linewise";
 import { useInboxMessages, type InboxMessages } from "./messages";
 
-function exportSelection(docs: LineWiseDocument[], locale: string, m: InboxMessages) {
+export function exportDocumentsCsv(docs: LineWiseDocument[], locale: string, m: InboxMessages) {
   const delimiter = /-(US|MX)$/i.test(locale) ? "," : ";";
   const quote = (value: string) => {
     const safe = /^\s*[=+@-]/.test(value) ? "'" + value : value;
@@ -31,7 +31,7 @@ function exportSelection(docs: LineWiseDocument[], locale: string, m: InboxMessa
 
 export function BulkActions({ docs, clear }: { docs: LineWiseDocument[]; clear: () => void }) {
   const m = useInboxMessages();
-  const { locale } = useI18n();
+  const { account, locale } = useI18n();
   const client = useQueryClient();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
@@ -46,17 +46,14 @@ export function BulkActions({ docs, clear }: { docs: LineWiseDocument[]; clear: 
     } catch {
       setError(true);
     } finally {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: documentKey }),
-        client.invalidateQueries({ queryKey: ["stats"] }),
-      ]);
+      await invalidateAccountDocuments(client, account);
       setSaving(false);
     }
   }
 
   return <div className="flex flex-wrap items-center gap-2 border-b bg-muted px-4 py-3">
     <span className="mr-auto text-xs font-semibold tabular-nums">{m.selected} · {docs.length}</span>
-    <button className="lw-btn" onClick={() => exportSelection(docs, locale, m)}><Download size={15}/>{m.download}</button>
+    <button className="lw-btn" onClick={() => exportDocumentsCsv(docs, locale, m)}><Download size={15}/>{m.download}</button>
     {!!eligible.length && <button className="lw-primary" disabled={saving} onClick={save}><Save size={15}/>{m.save} ({eligible.length})</button>}
     <button aria-label={m.clear} className="rounded-lg p-2 hover:bg-card" disabled={saving} onClick={clear}><X size={16}/></button>
     {error && <p role="alert" className="w-full text-[var(--status-error-fg)]">{m.saveError}</p>}

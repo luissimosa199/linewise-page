@@ -52,11 +52,22 @@ export interface SearchResultItem {
   ticketId: string;
 }
 
+export interface TicketsSummary {
+  total_all: number;
+  needs_review_count: number;
+  verified_count: number;
+  touchless_count: number;
+  synced_this_month: number;
+  currencies: string[];
+}
+
 export interface TicketsRequest {
   tickets: Ticket[];
   total: number;
   page: number;
   limit: number;
+  hasNextPage?: boolean;
+  summary?: TicketsSummary;
   error?: string;
 }
 
