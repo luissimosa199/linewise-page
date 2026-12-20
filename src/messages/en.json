@@ -280,7 +280,21 @@
     "statusRejected": "Blocked",
     "statusNoAttachments": "No attachment",
     "statusFailed": "Failed",
-    "viewDocument": "Inspect"
+    "viewDocument": "Inspect",
+    "forgotLink": "Forgot password?",
+    "forgotTitle": "Reset your password",
+    "forgotIntro": "Enter your email and we will send you a link to choose a new password.",
+    "forgotSubmit": "Send reset link",
+    "forgotSent": "If an account exists for that email, a password reset link is on its way. Check your inbox.",
+    "backToSignIn": "Back to sign in",
+    "resetTitle": "Choose a new password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "resetSubmit": "Update password",
+    "passwordMismatch": "Passwords do not match.",
+    "passwordTooShort": "Password must be at least 6 characters.",
+    "resetInvalidToken": "This reset link is invalid or has expired. Request a new one.",
+    "passwordResetDone": "Password updated. Sign in with your new password."
   },
   "developers": {
     "demo": "Local demo · No requests leave this browser.",
