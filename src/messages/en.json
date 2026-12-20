@@ -266,7 +266,21 @@
     "discounts": "Discounts",
     "review": "Review in the inbox",
     "formatHint": "Currency totals stay separate. Legacy receipts without a currency use ARS.",
-    "download": "Download"
+    "download": "Download",
+    "inboundLive": "Connected via Resend",
+    "inboundHint": "Forward image or PDF receipts here. Sub-addresses like +travel are supported.",
+    "inboundError": "Could not load or update inbound email settings.",
+    "allowAny": "Allow any sender (disable allowlist)",
+    "allowPlaceholder": "team@example.com or @example.com",
+    "allowInvalid": "Enter a valid email address or @domain.com.",
+    "inboundLogs": "Recent inbound emails",
+    "inboundEmpty": "No emails received yet. Forward a receipt to test your address.",
+    "refresh": "Refresh",
+    "statusQueued": "Queued",
+    "statusRejected": "Blocked",
+    "statusNoAttachments": "No attachment",
+    "statusFailed": "Failed",
+    "viewDocument": "Inspect"
   },
   "developers": {
     "demo": "Local demo · No requests leave this browser.",

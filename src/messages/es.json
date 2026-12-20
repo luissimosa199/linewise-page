@@ -266,7 +266,21 @@
     "discounts": "Descuentos",
     "review": "Revisar en la bandeja",
     "formatHint": "Los totales se separan por moneda. Los recibos antiguos sin moneda usan ARS.",
-    "download": "Descargar"
+    "download": "Descargar",
+    "inboundLive": "Conectado con Resend",
+    "inboundHint": "Reenvía recibos en imagen o PDF aquí. Se admiten etiquetas como +viajes.",
+    "inboundError": "No se pudo cargar o actualizar el correo de recepción.",
+    "allowAny": "Permitir cualquier remitente (desactivar lista)",
+    "allowPlaceholder": "equipo@ejemplo.com o @ejemplo.com",
+    "allowInvalid": "Ingresa un correo válido o un dominio como @ejemplo.com.",
+    "inboundLogs": "Correos recibidos recientes",
+    "inboundEmpty": "Aún no se recibieron correos. Reenvía un recibo para probar tu dirección.",
+    "refresh": "Actualizar",
+    "statusQueued": "En cola",
+    "statusRejected": "Bloqueado",
+    "statusNoAttachments": "Sin adjuntos",
+    "statusFailed": "Error",
+    "viewDocument": "Ver"
   },
   "developers": {
     "demo": "Demo local · No se envían solicitudes desde este navegador.",
