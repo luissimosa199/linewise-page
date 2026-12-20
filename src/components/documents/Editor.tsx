@@ -2,8 +2,12 @@ import { useState, type ComponentProps } from "react";
 import { ArrowLeft, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRules } from "@/lib/adapters/workspace";
-import { invalidateAccountDocuments, reconcile, saveDocument } from "@/lib/api-adapter";
+import {
+  invalidateAccountDocuments,
+  reconcile,
+  saveDocument,
+  useUpsertVendorRule,
+} from "@/lib/api-adapter";
 import { reconcileWorkbenchDraft } from "@/lib/inbox-query";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/format";
@@ -46,7 +50,7 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
   const { account, locale } = useI18n();
   const router = useRouter();
   const client = useQueryClient();
-  const [, setRules] = useRules();
+  const upsertRule = useUpsertVendorRule();
   const [localDraft, setLocalDraft] = useState<LineWiseDocument | null>(null);
   const isDirty = localDraft !== null;
   const draft = reconcileWorkbenchDraft({
@@ -103,12 +107,23 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
       </div>}
     </div>;
   }
-  function saveRule() {
+  async function saveRule() {
     const vendor = draft.vendor.trim();
+    const taxId = draft.taxId.trim();
     const category = draft.category.trim();
-    setRules(old => [{vendor, category, retroactive:false, autoApprove:false},
-      ...old.filter(rule => rule.vendor.toLowerCase() !== vendor.toLowerCase())]);
-    setRuleState("saved");
+    if (!vendor && !taxId) return;
+    try {
+      await upsertRule.mutateAsync({
+        vendor: vendor || null,
+        tax_id: taxId || null,
+        category: category || null,
+        retroactive: false,
+        auto_approve: false,
+      });
+      setRuleState("saved");
+    } catch {
+      setSaveError(true);
+    }
   }
   const canSave = !!draft.items.length && !imputed && (!mismatch || override) && !saving;
   async function handleSubmit(event: React.FormEvent) {
@@ -165,7 +180,7 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3 text-xs">
           <span className="mr-auto">{s.remember}</span>
           <button type="button" className="lw-btn" onClick={() => setRuleState("dismissed")}>{s.later}</button>
-          <button type="button" className="lw-primary" onClick={saveRule}>{s.saveRule}</button>
+          <button type="button" className="lw-primary" disabled={upsertRule.isPending} onClick={() => void saveRule()}>{s.saveRule}</button>
         </div>}
       {ruleState === "saved" && <p role="status">{s.ruleSaved}</p>}
     </div>
