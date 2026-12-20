@@ -1,9 +1,21 @@
 "use client";
 
-import { keepPreviousData, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { useLocal, useRules } from "@/lib/adapters/workspace";
+import { useLocal } from "@/lib/adapters/workspace";
 import { useI18n } from "@/lib/i18n";
+import {
+  matchVendorRule,
+  vendorRulesQueryKey,
+  type VendorMemoryRule,
+  type VendorRulePayload,
+} from "@/lib/vendor-rules";
 import {
   analyticsDocumentsKey,
   annotateExactDuplicates,
@@ -310,15 +322,93 @@ export async function fetchAllFilteredDocuments(
   });
 }
 
+export function useVendorRules() {
+  const { account } = useI18n();
+  return useQuery({
+    queryKey: vendorRulesQueryKey(account),
+    queryFn: async ({ signal }) => {
+      const rules = await request<VendorMemoryRule[]>("/api/vendor-rules", { signal });
+      return rules ?? [];
+    },
+    refetchInterval: false,
+    retry: 1,
+  });
+}
+
+export function useUpsertVendorRule() {
+  const { account } = useI18n();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: VendorRulePayload) => {
+      const created = await request<VendorMemoryRule>("/api/vendor-rules", {
+        method: "POST",
+        body: payload,
+      });
+      if (!created) throw new Error("Failed to save vendor rule");
+      return created;
+    },
+    onSuccess: async (saved) => {
+      await client.invalidateQueries({ queryKey: vendorRulesQueryKey(account) });
+      if (saved.retroactive || (saved.updated_tickets ?? 0) > 0) {
+        await invalidateAccountDocuments(client, account);
+      }
+    },
+  });
+}
+
+export function useUpdateVendorRule() {
+  const { account } = useI18n();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: VendorRulePayload }) => {
+      const updated = await request<VendorMemoryRule>(
+        `/api/vendor-rules/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: patch },
+      );
+      if (!updated) throw new Error("Failed to update vendor rule");
+      return updated;
+    },
+    onSuccess: async (updated) => {
+      await client.invalidateQueries({ queryKey: vendorRulesQueryKey(account) });
+      if (updated.retroactive || (updated.updated_tickets ?? 0) > 0) {
+        await invalidateAccountDocuments(client, account);
+      }
+    },
+  });
+}
+
+export function useDeleteVendorRule() {
+  const { account } = useI18n();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await request<{ deleted: true; id: string }>(
+        `/api/vendor-rules/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+      return id;
+    },
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: vendorRulesQueryKey(account) });
+    },
+  });
+}
+
 function useApplyEdits() {
-  const [rules] = useRules();
+  const { data: rules = [] } = useVendorRules();
   return useCallback(
     (doc: LineWiseDocument) => {
       if (doc.status === "PROCESSING" || doc.status === "FAILED") return doc;
-      const rule = rules.find(
-        (r) => r.retroactive && r.vendor.toLowerCase() === doc.vendor.toLowerCase(),
-      );
-      return rule ? { ...doc, category: rule.category } : doc;
+      // Saved tickets already carry persisted backend values; preview learned defaults on unfiled uploads or blank categories.
+      if (doc.ticketId && doc.category) return doc;
+      const rule = matchVendorRule(rules, { taxId: doc.taxId, vendor: doc.vendor });
+      if (!rule) return doc;
+      if (doc.ticketId && !rule.retroactive) return doc;
+      return {
+        ...doc,
+        vendor: !doc.ticketId && rule.canonical_vendor_name ? rule.canonical_vendor_name : doc.vendor,
+        category: rule.default_category || doc.category,
+      };
     },
     [rules],
   );

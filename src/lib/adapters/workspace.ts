@@ -2,9 +2,8 @@
 
 import { useCallback, useMemo, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { useI18n } from "@/lib/i18n";
-import type { LineWiseDocument } from "@/types/linewise";
 
-// TODO(linewise-api): replace browser storage with workspace settings and revision endpoints.
+// TODO(linewise-api): replace remaining browser-only destination/channel/developer demo settings with backend endpoints.
 const change = "linewise:change";
 const memory = new Map<string, string>();
 function subscribe(refresh: () => void) {
@@ -56,17 +55,6 @@ export function useLocal<T>(name: string, initial: T): [T, Dispatch<SetStateActi
   );
   return [data, set];
 }
-
-export interface VendorRule {
-  vendor: string;
-  category: string;
-  autoApprove: boolean;
-  retroactive: boolean;
-}
-const rules: VendorRule[] = [];
-const corrections: Record<string, LineWiseDocument> = {};
-export const useRules = () => useLocal("rules", rules);
-export const useCorrections = () => useLocal("corrections", corrections);
 
 export interface Destinations {
   sheets: boolean;

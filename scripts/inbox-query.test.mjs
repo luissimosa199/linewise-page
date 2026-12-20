@@ -18,6 +18,13 @@ import {
   uploadsQueryKey,
 } from "../src/lib/inbox-query.ts";
 
+import {
+  matchVendorRule,
+  normalizeTaxId,
+  normalizeVendorName,
+  vendorRulesQueryKey,
+} from "../src/lib/vendor-rules.ts";
+
 function makeDoc(overrides = {}) {
   const id = overrides.id ?? "11111111-1111-4111-8111-111111111111";
   return {
@@ -249,3 +256,53 @@ describe("unsaved edit preservation on background refetch", () => {
     );
   });
 });
+
+describe("vendor rules matching and account scoping", () => {
+  it("normalizes tax IDs and accented vendor names and prioritizes tax ID matches", () => {
+    assert.equal(normalizeTaxId("30-54808315-6"), "30548083156");
+    assert.equal(normalizeVendorName("COTO C.I.C.S.A."), "coto cicsa");
+    assert.equal(normalizeVendorName("Café Martínez"), "cafe martinez");
+    assert.notDeepEqual(vendorRulesQueryKey("a@example.com"), vendorRulesQueryKey("b@example.com"));
+
+    const rules = [
+      {
+        id: "rule-vendor",
+        match_tax_id: null,
+        match_vendor_normalized: "coto cicsa",
+        canonical_vendor_name: "Coto",
+        default_category: "By Name",
+        default_gl_account: null,
+        default_tax_code: null,
+        field_overrides: {},
+        auto_approve: false,
+        retroactive: false,
+        hit_count: 0,
+        is_active: true,
+      },
+      {
+        id: "rule-tax",
+        match_tax_id: "30548083156",
+        match_vendor_normalized: "coto",
+        canonical_vendor_name: "Coto CICSA",
+        default_category: "By Tax ID",
+        default_gl_account: null,
+        default_tax_code: null,
+        field_overrides: {},
+        auto_approve: true,
+        retroactive: false,
+        hit_count: 2,
+        is_active: true,
+      },
+    ];
+
+    assert.equal(
+      matchVendorRule(rules, { taxId: "30-54808315-6", vendor: "COTO C.I.C.S.A." })?.id,
+      "rule-tax",
+    );
+    assert.equal(
+      matchVendorRule(rules, { taxId: "", vendor: "COTO C.I.C.S.A." })?.id,
+      "rule-vendor",
+    );
+  });
+});
+
