@@ -41,6 +41,7 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     },
   };
   const jobs = [job];
+  const schemas = [];
   tickets.push({
     ...tickets[0],
     id: "44444444-4444-4444-8444-444444444444",
@@ -52,9 +53,11 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2/4AAAAASUVORK5CYII=",
     "base64",
   );
-  const api = http.createServer((req, res) => {
+  const api = http.createServer(async (req, res) => {
     const path = req.url.split("?")[0];
-    req.resume();
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const rawBody = Buffer.concat(chunks).toString("utf8");
     res.setHeader("Content-Type", "application/json");
     const send = (v) => res.end(JSON.stringify(v));
     if (path === "/auth/login") return send({ access_token: "test-session" });
@@ -65,6 +68,30 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     }
     if (path === "/profile") return send({ username: "test@example.com", userId: "test" });
     if (path === "/items") return send([{ ...tickets[0].ticket_items[0], ticketId }]);
+    if (path === "/schemas" && req.method === "GET") return send(schemas);
+    if (path === "/schemas" && req.method === "POST") {
+      const body = JSON.parse(rawBody || "{}");
+      const now = new Date().toISOString();
+      const created = { id: "55555555-5555-4555-8555-555555555555", user_email: "test@example.com", scope_type: body.scope_type || "tenant", scope_id: body.scope_id || null, name: body.name, version: 1, json_schema: body.json_schema, is_active: true, created_at: now, updated_at: now };
+      schemas.push(created);
+      return send(created);
+    }
+    if (path.startsWith("/schemas/") && path.endsWith("/validate") && req.method === "POST") {
+      return send({ valid: true, errors: [], schema_id: schemas[0]?.id, version: schemas[0]?.version ?? 1 });
+    }
+    if (path.startsWith("/schemas/") && req.method === "PATCH") {
+      const id = path.slice("/schemas/".length);
+      const found = schemas.find((s) => s.id === id);
+      if (!found) { res.writeHead(404); return send({}); }
+      Object.assign(found, JSON.parse(rawBody || "{}"), { version: found.version + 1 });
+      return send(found);
+    }
+    if (path.startsWith("/schemas/") && req.method === "DELETE") {
+      const id = path.slice("/schemas/".length);
+      const idx = schemas.findIndex((s) => s.id === id);
+      if (idx >= 0) schemas.splice(idx, 1);
+      return send({ id, deleted: true });
+    }
     if (path === "/tickets") {
       const sp = new URL(req.url, "http://localhost").searchParams;
       const page = Number(sp.get("page") || 1);
@@ -127,6 +154,7 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
       "/api/tickets?page=1",
       "/api/items?term=cafe",
       "/api/stats",
+      "/api/schemas",
       "/api/receipt-uploads",
       "/api/receipt-uploads/" + uploadId + "/preview",
       "/api/receipt-uploads/" + uploadId + "/original",
@@ -266,6 +294,11 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     JSON.parse(await page.locator("main pre").innerText());
     await button("Zod TypeScript").click();
     assert((await page.locator("main pre").innerText()).includes("z.object"));
+    await button("Save schema").click();
+    await page.getByText(/Saved to workspace/i).waitFor();
+    assert.equal(schemas.length, 1);
+    await button("Validate payload").click();
+    await page.getByText(/Payload matches schema/i).waitFor();
     await go("/developers/api-keys");
     await page.getByLabel("Key name").fill("Smoke fixture");
     await button("Create API Key").click();
