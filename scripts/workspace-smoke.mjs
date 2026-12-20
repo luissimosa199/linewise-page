@@ -41,6 +41,7 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     },
   };
   const jobs = [job];
+  const vendorRules = [];
   tickets.push({
     ...tickets[0],
     id: "44444444-4444-4444-8444-444444444444",
@@ -54,7 +55,13 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
   );
   const api = http.createServer((req, res) => {
     const path = req.url.split("?")[0];
-    req.resume();
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+    const rawBody = Buffer.concat(chunks).toString("utf8");
+    const jsonBody = () => {
+      try { return rawBody ? JSON.parse(rawBody) : {}; } catch { return {}; }
+    };
     res.setHeader("Content-Type", "application/json");
     const send = (v) => res.end(JSON.stringify(v));
     if (path === "/auth/login") return send({ access_token: "test-session" });
@@ -64,6 +71,42 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
       return send({});
     }
     if (path === "/profile") return send({ username: "test@example.com", userId: "test" });
+    if (path === "/vendor-rules" && req.method === "GET") return send(vendorRules);
+    if (path === "/vendor-rules" && req.method === "POST") {
+      const b = jsonBody();
+      const rule = {
+        id: "55555555-5555-4555-8555-" + String(vendorRules.length + 1).padStart(12, "0"),
+        match_tax_id: b.tax_id ? String(b.tax_id).replace(/[^0-9A-Za-z]/g, "").toUpperCase() : null,
+        match_vendor_normalized: b.vendor ? String(b.vendor).toLowerCase().trim() : null,
+        canonical_vendor_name: b.vendor ?? null,
+        default_category: b.category ?? null,
+        default_gl_account: null,
+        default_tax_code: null,
+        field_overrides: {},
+        auto_approve: Boolean(b.auto_approve),
+        retroactive: Boolean(b.retroactive),
+        hit_count: 0,
+        is_active: true,
+        updated_tickets: 0,
+      };
+      vendorRules.unshift(rule);
+      return send(rule);
+    }
+    if (path.startsWith("/vendor-rules/") && req.method === "PATCH") {
+      const id = path.slice("/vendor-rules/".length);
+      const b = jsonBody();
+      const target = vendorRules.find((r) => r.id === id);
+      if (!target) { res.writeHead(404); return send({}); }
+      Object.assign(target, b);
+      return send({ ...target, updated_tickets: 0 });
+    }
+    if (path.startsWith("/vendor-rules/") && req.method === "DELETE") {
+      const id = path.slice("/vendor-rules/".length);
+      const idx = vendorRules.findIndex((r) => r.id === id);
+      if (idx === -1) { res.writeHead(404); return send({}); }
+      vendorRules.splice(idx, 1);
+      return send({ deleted: true, id });
+    }
     if (path === "/items") return send([{ ...tickets[0].ticket_items[0], ticketId }]);
     if (path === "/tickets") {
       const sp = new URL(req.url, "http://localhost").searchParams;
@@ -116,6 +159,7 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     }
     res.writeHead(404);
     return send({});
+    });
   });
   await start(api, 43171);
   await start(http.createServer(app.getRequestHandler()), 43172);
@@ -127,6 +171,7 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
       "/api/tickets?page=1",
       "/api/items?term=cafe",
       "/api/stats",
+      "/api/vendor-rules",
       "/api/receipt-uploads",
       "/api/receipt-uploads/" + uploadId + "/preview",
       "/api/receipt-uploads/" + uploadId + "/original",
@@ -274,6 +319,19 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
     await page.keyboard.press("Escape");
     assert(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes(secret));
     console.log("Webhook rotation and replay, schema outputs and one-time API Key OK");
+    await go("/rules");
+    await page.locator("input[name=vendor]").fill("Mercado Norte");
+    await page.locator("input[name=tax_id]").fill("30-54808315-6");
+    await page.locator("input[name=category]").fill("Groceries");
+    await page.getByRole("button", { name: "Save rule" }).click();
+    await page.getByText("30548083156", { exact: true }).waitFor();
+    await page.getByLabel("Apply to existing documents · Mercado Norte").click();
+    await page.reload();
+    await page.getByText("Groceries", { exact: true }).waitFor();
+    assert.equal(await page.getByLabel("Apply to existing documents · Mercado Norte").isChecked(), true);
+    await page.getByRole("button", { name: "Remove Mercado Norte" }).click();
+    await page.getByText(/Change a category on a document/i).waitFor();
+    console.log("Persistent vendor rules CRUD (create, toggle, reload, delete) OK");
     await go("/inbox");
     const screenshot = async (name) =>
       process.env.LW_SCREENSHOTS && page.screenshot({ path: join(tmpdir(), "lw-test-" + name + ".png") });
