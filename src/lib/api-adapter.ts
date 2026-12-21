@@ -243,6 +243,42 @@ export async function saveDocument(doc: LineWiseDocument, idempotencyKey?: strin
   throw new Error("Document has no ticketId or uploadId");
 }
 
+export async function deleteDocument(doc: Pick<LineWiseDocument, "id" | "ticketId" | "uploadId">) {
+  if (doc.ticketId) {
+    const res = await fetch(`/api/tickets/${encodeURIComponent(doc.ticketId)}`, {
+      method: "DELETE",
+      cache: "no-store",
+    });
+    if (!res.ok && res.status !== 404) throw new Error(String(res.status));
+    if (doc.uploadId) {
+      // Best-effort cleanup of linked upload so it does not reappear as an unsaved draft.
+      await fetch(`/api/receipt-uploads/${encodeURIComponent(doc.uploadId)}`, {
+        method: "DELETE",
+        cache: "no-store",
+      }).catch(() => undefined);
+    }
+    return;
+  }
+  const uploadId = doc.uploadId ?? doc.id;
+  const res = await fetch(`/api/receipt-uploads/${encodeURIComponent(uploadId)}`, {
+    method: "DELETE",
+    cache: "no-store",
+  });
+  if (!res.ok && res.status !== 404) throw new Error(String(res.status));
+}
+
+export function useUntrackUploads() {
+  const [, setIds] = useLocal("uploads", pending);
+  return useCallback(
+    (removedIds: string[]) => {
+      if (!removedIds.length) return;
+      const drop = new Set(removedIds);
+      setIds((ids) => ids.filter((id) => !drop.has(id)));
+    },
+    [setIds],
+  );
+}
+
 export async function invalidateAccountDocuments(
   client: QueryClient,
   account: string,
