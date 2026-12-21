@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Camera, Check, GitCompareArrows, LoaderCircle, Pencil, ScanLine } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Camera, Check, GitCompareArrows, LoaderCircle, Pencil, ScanLine, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  deleteDocument,
   getInboxReturnHref,
   invalidateAccountDocuments,
   normalizeDocument,
@@ -12,6 +14,7 @@ import {
   saveUpload,
   useAllSavedDocuments,
   useDocument,
+  useUntrackUploads,
 } from "@/lib/api-adapter";
 import { annotateExactDuplicates, inboxScopeKey } from "@/lib/inbox-query";
 import { useDestinations } from "@/lib/adapters/workspace";
@@ -25,6 +28,66 @@ import ReceiptViewer from "./ReceiptViewer";
 import DeveloperDrawer from "./DeveloperDrawer";
 import Editor from "./Editor";
 import { useDocumentStrings } from "./strings";
+
+function DeleteDocumentButton({ doc, backHref }: { doc: LineWiseDocument; backHref: string }) {
+  const s = useDocumentStrings();
+  const { account } = useI18n();
+  const client = useQueryClient();
+  const router = useRouter();
+  const untrackUploads = useUntrackUploads();
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function remove() {
+    if (deleting) return;
+    setDeleting(true);
+    setFailed(false);
+    try {
+      await deleteDocument(doc);
+      untrackUploads([doc.uploadId ?? (!doc.ticketId ? doc.id : "")].filter(Boolean));
+      await invalidateAccountDocuments(client, account, doc.id);
+      router.replace(backHref);
+    } catch {
+      setFailed(true);
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="inline-flex flex-wrap items-center gap-2">
+      {confirming ? (
+        <>
+          <button
+            type="button"
+            disabled={deleting}
+            className="lw-btn border-[var(--status-error-fg)] bg-[var(--status-error-bg)] text-[var(--status-error-fg)]"
+            onClick={() => void remove()}
+          >
+            {deleting ? <LoaderCircle size={15} className="animate-spin"/> : <Trash2 size={15}/>}
+            {deleting ? s.deleting : s.confirmDelete}
+          </button>
+          <button type="button" disabled={deleting} className="lw-btn" onClick={() => setConfirming(false)}>
+            {s.cancelDelete}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="lw-btn text-[var(--status-error-fg)]"
+          onClick={() => {
+            setFailed(false);
+            setConfirming(true);
+          }}
+        >
+          <Trash2 size={15}/>
+          {s.delete}
+        </button>
+      )}
+      {failed && <span role="alert" className="text-xs text-[var(--status-error-fg)]">{s.deleteError}</span>}
+    </div>
+  );
+}
 
 export default function DocumentDetail({ id, diff }: { id: string; diff: boolean }) {
   const s = useDocumentStrings();
@@ -59,6 +122,7 @@ export default function DocumentDetail({ id, diff }: { id: string; diff: boolean
       <Link href={backHref} className="lw-btn">{s.back}</Link>
       {!isPending && !data && <button className="lw-primary" onClick={() => refetch()}>{s.retry}</button>}
       {data && !processing && <Link href="/inbox?upload=true" className="lw-primary">{s.scan}</Link>}
+      {data && <DeleteDocumentButton doc={data} backHref={backHref}/>}
     </div>
   </div>;
   if (diff) return <div className="space-y-4">
@@ -105,6 +169,7 @@ function Workbench({ doc, duplicate, backHref }: { doc: LineWiseDocument; duplic
           </button>
         )}
         {duplicate && <Link className="lw-btn" href={`/documents/${doc.id}?view=diff`}><GitCompareArrows size={15}/>{s.compare}</Link>}
+        <DeleteDocumentButton doc={doc} backHref={backHref}/>
         <DeveloperDrawer doc={doc}/>
       </div>
     </div>
