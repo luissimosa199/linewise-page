@@ -51,3 +51,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return Response.json(null, { status: 502 });
   }
 }
+
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const token = (await cookies()).get("token")?.value;
+  if (!token) return Response.json(null, { status: 401 });
+  const { id } = await params;
+  if (!UUID.test(id)) {
+    return Response.json(null, { status: 404 });
+  }
+  try {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_LINEWISE_APP_URL}/tickets/${id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!response.ok) return Response.json(null, { status: response.status });
+    const text = await response.text();
+    return Response.json(text.trim() ? JSON.parse(text) : { deleted: true, id });
+  } catch {
+    return Response.json(null, { status: 502 });
+  }
+}
