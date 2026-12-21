@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { ArrowLeft, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,7 +8,11 @@ import {
   saveDocument,
   useUpsertVendorRule,
 } from "@/lib/api-adapter";
-import { reconcileWorkbenchDraft } from "@/lib/inbox-query";
+import {
+  getDocumentReviewReasons,
+  reconcileWorkbenchDraft,
+  type DocumentReviewReason,
+} from "@/lib/inbox-query";
 import { useI18n } from "@/lib/i18n";
 import {
   formatDecimal,
@@ -105,9 +109,37 @@ function DecimalInput({
   );
 }
 
+export function reviewReasonText(
+  reason: DocumentReviewReason,
+  s: ReturnType<typeof useDocumentStrings>,
+): string {
+  switch (reason.code) {
+    case "math_mismatch":
+      return s.reasonMathMismatch;
+    case "imputed_fields":
+      return s.reasonImputed;
+    case "missing_items":
+      return s.reasonMissingItems;
+    case "missing_vendor":
+      return s.reasonMissingVendor;
+    case "missing_date":
+      return s.reasonMissingDate;
+    case "validation_errors":
+      return reason.details?.length
+        ? `${s.reasonValidationErrors} (${reason.details.join("; ")})`
+        : s.reasonValidationErrors;
+    case "missing_tax_id":
+      return s.reasonMissingTaxId;
+    case "missing_category":
+      return s.reasonMissingCategory;
+    case "pending_approval":
+      return s.reasonPendingApproval;
+  }
+}
+
 export default function Editor({ doc, close }: { doc: LineWiseDocument; close: () => void }) {
   const s = useDocumentStrings();
-  const { account, locale } = useI18n();
+  const { account, locale, t } = useI18n();
   const router = useRouter();
   const client = useQueryClient();
   const upsertRule = useUpsertVendorRule();
@@ -128,6 +160,23 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
   const mismatch = difference !== 0;
   const money = (amount: number) => formatMoney(amount, draft.currency, locale);
   const imputed = draft.imputed.length > 0;
+  const reviewReasons = getDocumentReviewReasons(draft, calculated);
+  const hasBlockingError = reviewReasons.some((reason) => reason.severity === "error");
+  const flaggedFields = new Map(
+    reviewReasons
+      .filter((reason): reason is DocumentReviewReason & { field: NonNullable<DocumentReviewReason["field"]> } =>
+        Boolean(reason.field),
+      )
+      .map((reason) => [reason.field, reason]),
+  );
+
+  function focusField(field: NonNullable<DocumentReviewReason["field"]>) {
+    const el = document.getElementById(`field-${field}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus();
+    }
+  }
 
   function patch(change: Partial<LineWiseDocument>) {
     setOverride(false);
@@ -218,12 +267,62 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
       <h1 className="lw-title">{s.adjust}</h1>
       <button type="button" className="lw-btn" onClick={close}><ArrowLeft size={15}/>{s.cancel}</button>
     </header>
+    {reviewReasons.length > 0 && (
+      <div
+        role="alert"
+        className={
+          "rounded-xl border p-3.5 text-xs space-y-2 " +
+          (hasBlockingError
+            ? "border-[var(--status-error-fg)]/40 bg-[var(--status-error-bg)] text-[var(--status-error-fg)]"
+            : "border-[var(--status-warning-fg)]/40 bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]")
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 font-semibold">
+          <AlertTriangle size={15} className="shrink-0" />
+          <span>{mismatch ? s.reviewBannerMathTitle : s.reviewBannerTitle}</span>
+          <span className="ml-auto">
+            <StatusBadge status={mismatch ? "error" : "warning"}>
+              {mismatch ? undefined : t("review")}
+            </StatusBadge>
+          </span>
+        </div>
+        <ul className="list-disc space-y-1 pl-5">
+          {reviewReasons.map((reason) => (
+            <li key={reason.code} className="leading-relaxed">
+              <span>{reviewReasonText(reason, s)}</span>
+              {reason.field && (
+                <button
+                  type="button"
+                  className="ml-2 font-semibold underline hover:opacity-80"
+                  onClick={() => focusField(reason.field!)}
+                >
+                  {s.jumpToField}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
     <p className="lw-muted text-xs">{s.reviewHint}</p>
     <div className="lw-card space-y-3 p-4">
       <div className="grid min-w-0 grid-cols-1 gap-3 text-xs font-semibold sm:grid-cols-2">
-        {(["vendor","category","taxId","date","currency"] as const).map(key =>
-          <label key={key} className="min-w-0 space-y-1">{s[key]}
-            <input className={"lw-input block w-full font-normal " + (key === "taxId" ? "font-mono" : "")}
+        {(["vendor","category","taxId","date","currency"] as const).map(key => {
+          const flagged = key !== "currency" ? flaggedFields.get(key) : undefined;
+          const borderClass = flagged
+            ? flagged.severity === "error"
+              ? "border-[var(--status-error-fg)]"
+              : "border-[var(--status-warning-fg)]"
+            : "";
+          return <label key={key} className="min-w-0 space-y-1">{s[key]}
+            <input
+              id={`field-${key}`}
+              className={
+                "lw-input block w-full font-normal " +
+                (key === "taxId" ? "font-mono " : "") +
+                borderClass
+              }
+              aria-invalid={flagged ? true : undefined}
               required={key === "vendor" || key === "date" || key === "currency"}
               pattern={key === "currency" ? "[A-Z]{3}" : key === "vendor" ? ".*\\S.*" : undefined}
               title={key === "currency" ? s.currencyHint : undefined}
@@ -233,8 +332,32 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
                 if (key === "category" || key === "vendor") setRuleState(null);
                 patch({ [key]: key === "currency" ? event.target.value.toUpperCase() : event.target.value });
               }}/>
-            {key === "taxId" && <span className={"block font-normal " + (validId(draft.taxId) ? "lw-muted" : "text-[var(--status-warning-fg)]")}>{s.taxHint}</span>}
-          </label>)}
+            {flagged && key !== "taxId" && (
+              <span
+                className={
+                  "block font-normal " +
+                  (flagged.severity === "error"
+                    ? "text-[var(--status-error-fg)]"
+                    : "text-[var(--status-warning-fg)]")
+                }
+              >
+                {s.missingFieldHint}
+              </span>
+            )}
+            {key === "taxId" && (
+              <span
+                className={
+                  "block font-normal " +
+                  (flagged || !validId(draft.taxId)
+                    ? "text-[var(--status-warning-fg)]"
+                    : "lw-muted")
+                }
+              >
+                {flagged ? `${s.missingFieldHint} ${s.taxHint}` : s.taxHint}
+              </span>
+            )}
+          </label>;
+        })}
       </div>
       {draft.category.trim() && draft.vendor.trim() && draft.category !== doc.category && !ruleState &&
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3 text-xs">

@@ -16,7 +16,7 @@ import {
   useDocument,
   useUntrackUploads,
 } from "@/lib/api-adapter";
-import { annotateExactDuplicates, inboxScopeKey } from "@/lib/inbox-query";
+import { annotateExactDuplicates, getDocumentReviewReasons, inboxScopeKey } from "@/lib/inbox-query";
 import { useDestinations } from "@/lib/adapters/workspace";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatQuantity } from "@/lib/format";
@@ -26,7 +26,7 @@ import type { Ticket, TicketsRequest } from "@/types";
 import type { LineWiseDocument } from "@/types/linewise";
 import ReceiptViewer from "./ReceiptViewer";
 import DeveloperDrawer from "./DeveloperDrawer";
-import Editor from "./Editor";
+import Editor, { reviewReasonText } from "./Editor";
 import { useDocumentStrings } from "./strings";
 
 function DeleteDocumentButton({ doc, backHref }: { doc: LineWiseDocument; backHref: string }) {
@@ -217,6 +217,8 @@ function ReceiptSummary({ doc, edit, compare, duplicate }: {
   const [destinations] = useDestinations();
   const money = (amount: number) => <MoneyCell amount={amount} currency={doc.currency}/>;
   const subtotal = doc.items.reduce((sum, item) => sum + Math.round(item.total * 100), 0) / 100;
+  const reviewReasons = !compare ? getDocumentReviewReasons(doc, reconcile(doc)) : [];
+  const hasBlockingError = reviewReasons.some((r) => r.severity === "error");
   const names = { sheets: "Google Sheets", drive: "Google Drive", s3: "S3", qbo: "QuickBooks", netsuite: "NetSuite", webhook: "Webhook" };
   function highlight(field: keyof LineWiseDocument) {
     return compare && doc[field] !== compare[field] ? "bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]" : "";
@@ -232,6 +234,26 @@ function ReceiptSummary({ doc, edit, compare, duplicate }: {
         </div>
         {edit && <button onClick={edit} className="lw-btn text-muted-foreground"><Pencil size={14}/>{s.edit}</button>}
       </div>
+      {reviewReasons.length > 0 && (
+        <div
+          role="alert"
+          className={
+            "rounded-lg border p-3 text-xs space-y-1 " +
+            (hasBlockingError
+              ? "border-[var(--status-error-fg)]/40 bg-[var(--status-error-bg)] text-[var(--status-error-fg)]"
+              : "border-[var(--status-warning-fg)]/40 bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]")
+          }
+        >
+          <p className="font-semibold">
+            {doc.total !== reconcile(doc) ? s.reviewBannerMathTitle : s.reviewBannerTitle}
+          </p>
+          <ul className="list-disc space-y-0.5 pl-4">
+            {reviewReasons.map((reason) => (
+              <li key={reason.code}>{reviewReasonText(reason, s)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <h1 className={"lw-title break-words " + highlight("vendor")}>{doc.vendor || "—"}</h1>
       <div className="lw-muted flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className={highlight("taxId")}>{s.taxId} <span className="break-all font-mono">{doc.taxId || "—"}</span></span>
