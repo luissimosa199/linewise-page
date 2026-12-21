@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CloudUpload, LoaderCircle, X } from "lucide-react";
+import { CloudUpload, FileText, LoaderCircle, X } from "lucide-react";
 import ReceiptCapture, { uploadPhoto } from "@/app/scan/ReceiptCapture";
 import { useTrackUpload } from "@/lib/api-adapter";
 import { useI18n } from "@/lib/i18n";
@@ -52,8 +52,9 @@ export function UploadModal({ close }: { close: () => void }) {
         return;
       }
       const entries = photos.map(file => {
-        const url = URL.createObjectURL(file);
-        urls.current.add(url);
+        const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+        const url = isPdf ? "" : URL.createObjectURL(file);
+        if (url) urls.current.add(url);
         return { file, url, id: crypto.randomUUID() };
       });
       setQueue(current => [...current, ...entries]);
@@ -65,8 +66,10 @@ export function UploadModal({ close }: { close: () => void }) {
   }
 
   function remove(entry: Entry) {
-    URL.revokeObjectURL(entry.url);
-    urls.current.delete(entry.url);
+    if (entry.url) {
+      URL.revokeObjectURL(entry.url);
+      urls.current.delete(entry.url);
+    }
     setQueue(current => current.filter(item => item.id !== entry.id));
     setIssue(null);
   }
@@ -94,7 +97,13 @@ export function UploadModal({ close }: { close: () => void }) {
       }
       if (dialog.current) router.replace("/documents/" + first);
     } catch (error) {
-      setIssue(error instanceof Error && error.message === "INVALID_IMAGE" ? "invalid" : "sendError");
+      setIssue(
+        error instanceof Error && error.message === "TOO_LARGE"
+          ? "tooLarge"
+          : error instanceof Error && error.message === "INVALID_IMAGE"
+            ? "invalid"
+            : "sendError",
+      );
     } finally {
       setPhase(null);
     }
@@ -123,9 +132,16 @@ export function UploadModal({ close }: { close: () => void }) {
       <p className="lw-muted text-xs leading-5">{m.separate}</p>
       {!!queue.length && <ul className="max-h-48 divide-y divide-border overflow-y-auto">
         {queue.map(entry => <li key={entry.id} className="flex items-center gap-3 py-2">
-          {/* Local blob previews are never sent to the image optimizer. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img alt="" className="h-14 w-12 rounded border bg-muted object-contain" src={entry.url}/>
+          {entry.url ? (
+            /* Local blob previews are never sent to the image optimizer. */
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img alt="" className="h-14 w-12 rounded border bg-muted object-contain" src={entry.url}/>
+          ) : (
+            <div className="flex h-14 w-12 flex-col items-center justify-center rounded border bg-muted text-[10px] font-semibold text-muted-foreground">
+              <FileText size={16}/>
+              <span>PDF</span>
+            </div>
+          )}
           <span className="min-w-0 flex-1 break-all text-xs">{entry.file.name}</span>
           <button disabled={!!phase} aria-label={m.remove + " " + entry.file.name} onClick={() => remove(entry)} className="rounded-lg p-2 hover:bg-muted"><X size={16}/></button>
         </li>)}

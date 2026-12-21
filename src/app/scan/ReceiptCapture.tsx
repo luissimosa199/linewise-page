@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 const maxUploadBytes = 4 * 1024 * 1024;
 const compressThresholdBytes = 3.2 * 1024 * 1024;
 const maxCanvasEdge = 2400;
-const acceptedTypes = "image/jpeg,image/png,image/webp";
+const acceptedTypes = "image/jpeg,image/png,image/webp,application/pdf";
 
 type SelectedPhoto = { file: File; url: string; id: string };
 
@@ -41,6 +41,14 @@ type UploadStatusResponse = {
 };
 
 async function prepareForUpload(file: File): Promise<File> {
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+    if (file.size > maxUploadBytes) {
+      throw new Error("TOO_LARGE");
+    }
+    return file.type === "application/pdf"
+      ? file
+      : new File([file], file.name, { type: "application/pdf" });
+  }
   const isSupportedType = acceptedTypes.split(",").includes(file.type);
   if (isSupportedType && file.size <= compressThresholdBytes) {
     return file;
