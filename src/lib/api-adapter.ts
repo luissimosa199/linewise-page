@@ -119,7 +119,7 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     address: header?.address ?? "",
     paymentMethod: header?.payment_method ?? "",
     date: header?.date ?? "",
-    category: ticket?.category ?? "",
+    category: ticket?.category ?? parsed?.tickets?.[0]?.category ?? "",
     // Legacy Argentine supermarket tickets carry no currency field.
     currency: header?.currency || "ARS",
     items,
