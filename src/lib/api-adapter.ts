@@ -86,6 +86,22 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
       ? Number(ticket.taxes)
       : adjustments.reduce((sum, row) => sum + Math.max(0, cents(row.total)), 0) / 100;
   const perceptions = ticket && ticket.perceptions !== undefined ? Number(ticket.perceptions) : 0;
+  const originalExtraction =
+    (ticket?.original_extraction as ReceiptStatus["parse_result"]) ?? parsed ?? null;
+  const provenance =
+    ticket?.provenance && typeof ticket.provenance === "object"
+      ? (ticket.provenance as { page_count?: unknown; source_content_type?: unknown })
+      : undefined;
+  const rawPageCount = Number(
+    parsed?.page_count ?? originalExtraction?.page_count ?? provenance?.page_count ?? 1,
+  );
+  const pageCount = Number.isFinite(rawPageCount) && rawPageCount >= 1 ? Math.floor(rawPageCount) : 1;
+  const sourceContentType =
+    upload?.content_type ??
+    parsed?.source_content_type ??
+    originalExtraction?.source_content_type ??
+    (typeof provenance?.source_content_type === "string" ? provenance.source_content_type : undefined);
+
   const doc: LineWiseDocument = {
     id: raw.id,
     ticketId,
@@ -93,9 +109,11 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     synced: Boolean(ticketId),
     raw,
     revision: ticket?.revision,
-    originalExtraction: (ticket?.original_extraction as ReceiptStatus["parse_result"]) ?? parsed ?? null,
+    originalExtraction,
     previewUrl: uploadId ? `/api/receipt-uploads/${uploadId}/preview` : undefined,
     originalUrl: uploadId ? `/api/receipt-uploads/${uploadId}/original` : undefined,
+    pageCount,
+    sourceContentType,
     vendor: header?.supermarket ?? "",
     taxId: header?.tax_id ?? "",
     address: header?.address ?? "",
