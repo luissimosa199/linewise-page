@@ -18,6 +18,8 @@ export interface LineWiseDocument {
   ticketId?: string;
   originalUrl?: string;
   previewUrl?: string;
+  pageCount?: number;
+  sourceContentType?: string;
   vendor: string;
   date: string;
   address: string;
@@ -44,9 +46,12 @@ type Field = string | null;
 export interface ReceiptStatus {
   id: string;
   status: "uploading" | "awaiting_parser" | "processing" | "saved" | "failed";
+  content_type?: string;
   parse_error?: Field;
   ticket_id?: Field;
   parse_result?: {
+    page_count?: number;
+    source_content_type?: string;
     tickets: {
       supermarket: Field;
       address: Field;
