@@ -186,7 +186,20 @@
     "reviewBefore": "Confirma los valores resaltados antes de guardar.",
     "addRequired": "Añade al menos un artículo.",
     "reviewHint": "Comprueba el proveedor, la fecha y los artículos con el recibo.",
-    "currencyHint": "Código de moneda de tres letras"
+    "currencyHint": "Código de moneda de tres letras",
+    "reviewBannerTitle": "Este recibo requiere revisión antes de aprobarse",
+    "reviewBannerMathTitle": "Los importes de este recibo no coinciden",
+    "reasonMathMismatch": "Los artículos, impuestos y descuentos no coinciden con el total impreso.",
+    "reasonImputed": "Faltan uno o más valores en la extracción y requieren confirmación.",
+    "reasonMissingItems": "No se extrajeron artículos. Añade al menos uno.",
+    "reasonMissingVendor": "Falta el nombre del proveedor.",
+    "reasonMissingDate": "Falta la fecha del recibo.",
+    "reasonValidationErrors": "La validación de esquema detectó problemas en este documento.",
+    "reasonMissingTaxId": "El ID fiscal del proveedor (CUIT / RFC / EIN) está vacío.",
+    "reasonMissingCategory": "La categoría contable está vacía.",
+    "reasonPendingApproval": "Los importes coinciden — revisa los datos extraídos y guarda para marcar como verificado.",
+    "missingFieldHint": "Vacío — compruébalo en el recibo.",
+    "jumpToField": "Revisar campo"
   },
   "business": {
     "name": "Nombre",

@@ -186,7 +186,20 @@
     "reviewBefore": "Confirm highlighted values before saving.",
     "addRequired": "Add at least one line item.",
     "reviewHint": "Check the vendor, date and line items against the receipt.",
-    "currencyHint": "Three-letter currency code"
+    "currencyHint": "Three-letter currency code",
+    "reviewBannerTitle": "This receipt needs review before approval",
+    "reviewBannerMathTitle": "Totals do not match on this receipt",
+    "reasonMathMismatch": "Line items, taxes, and discounts do not equal the printed total.",
+    "reasonImputed": "One or more values were missing from extraction and need confirmation.",
+    "reasonMissingItems": "No line items were extracted. Add at least one item.",
+    "reasonMissingVendor": "Vendor name is missing.",
+    "reasonMissingDate": "Receipt date is missing.",
+    "reasonValidationErrors": "Schema validation flagged issues on this document.",
+    "reasonMissingTaxId": "Vendor Tax ID (CUIT / RFC / EIN) is blank.",
+    "reasonMissingCategory": "GL category is blank.",
+    "reasonPendingApproval": "Totals match — review the extracted details and save to mark as verified.",
+    "missingFieldHint": "Missing — verify against the receipt.",
+    "jumpToField": "Review field"
   },
   "business": {
     "name": "Name",

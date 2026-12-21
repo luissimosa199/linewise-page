@@ -352,3 +352,102 @@ export function reconcileWorkbenchDraft<T>({
   // Background refetches (focus/reconnect) must never overwrite unsaved form edits.
   return isDirty ? currentDraft : incomingDoc;
 }
+
+export type ReviewReasonCode =
+  | "math_mismatch"
+  | "imputed_fields"
+  | "missing_items"
+  | "missing_vendor"
+  | "missing_date"
+  | "validation_errors"
+  | "missing_tax_id"
+  | "missing_category"
+  | "pending_approval";
+
+export interface DocumentReviewReason {
+  code: ReviewReasonCode;
+  severity: "error" | "warning" | "info";
+  field?: "vendor" | "date" | "taxId" | "category";
+  details?: string[];
+}
+
+function extractValidationErrors(raw: unknown): string[] {
+  if (!raw || typeof raw !== "object") return [];
+  const rec = raw as {
+    review_decisions?: { validation_errors?: Array<{ path?: string; message?: string }> };
+    parse_result?: { validation_errors?: Array<{ path?: string; message?: string }> };
+  };
+  const list =
+    rec.review_decisions?.validation_errors ??
+    rec.parse_result?.validation_errors ??
+    [];
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((err) => {
+      if (!err || typeof err !== "object") return "";
+      const path = typeof err.path === "string" && err.path ? err.path : "";
+      const msg = typeof err.message === "string" && err.message ? err.message : "";
+      return path && msg ? `${path}: ${msg}` : msg || path;
+    })
+    .filter(Boolean);
+}
+
+export function getDocumentReviewReasons(
+  doc: Pick<
+    LineWiseDocument,
+    "status" | "vendor" | "date" | "taxId" | "category" | "items" | "taxes" | "perceptions" | "discounts" | "total" | "imputed" | "raw"
+  >,
+  calculatedTotal?: number,
+): DocumentReviewReason[] {
+  if (doc.status === "PROCESSING" || doc.status === "FAILED") return [];
+
+  const cents = (n: number) => Math.round(n * 100);
+  const computed =
+    calculatedTotal ??
+    (doc.items.reduce((sum, row) => sum + cents(row.total), 0) +
+      cents(doc.taxes) +
+      cents(doc.perceptions) -
+      cents(doc.discounts)) /
+      100;
+
+  const reasons: DocumentReviewReason[] = [];
+  if (cents(computed) !== cents(doc.total)) {
+    reasons.push({ code: "math_mismatch", severity: "error" });
+  }
+  if (doc.imputed.length > 0) {
+    reasons.push({ code: "imputed_fields", severity: "warning" });
+  }
+  if (doc.items.length === 0) {
+    reasons.push({ code: "missing_items", severity: "error" });
+  }
+  if (!doc.vendor.trim()) {
+    reasons.push({ code: "missing_vendor", severity: "error", field: "vendor" });
+  }
+  if (!doc.date.trim()) {
+    reasons.push({ code: "missing_date", severity: "error", field: "date" });
+  }
+
+  const validationErrors = extractValidationErrors(doc.raw);
+  if (validationErrors.length > 0) {
+    reasons.push({
+      code: "validation_errors",
+      severity: "error",
+      details: validationErrors,
+    });
+  }
+
+  const hasBlockingReason = reasons.length > 0;
+  if (doc.status === "NEEDS_REVIEW") {
+    if (!doc.taxId.trim()) {
+      reasons.push({ code: "missing_tax_id", severity: "warning", field: "taxId" });
+    }
+    if (!doc.category.trim()) {
+      reasons.push({ code: "missing_category", severity: "warning", field: "category" });
+    }
+    if (!hasBlockingReason) {
+      reasons.push({ code: "pending_approval", severity: "info" });
+    }
+  }
+
+  return reasons;
+}

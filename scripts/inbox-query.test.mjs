@@ -6,6 +6,7 @@ import {
   compareDocuments,
   computeInboxSummary,
   DEFAULT_INBOX_STATE,
+  getDocumentReviewReasons,
   hasInFlightUploads,
   inboxQueryKey,
   isInFlightUploadStatus,
@@ -348,5 +349,58 @@ describe("locale decimal formatting and parsing", () => {
     assert.equal(parseLocalizedNumber("", "es-AR"), null);
     assert.equal(parseLocalizedNumber("-", "es-AR"), null);
     assert.equal(parseLocalizedNumber("abc", "es-AR"), null);
+  });
+});
+
+describe("document review reasons", () => {
+  it("returns no reasons for a verified, reconciled document", () => {
+    const clean = makeDoc({
+      status: "VERIFIED",
+      taxId: "30590360763",
+      category: "Groceries",
+      total: 100,
+    });
+    assert.deepEqual(getDocumentReviewReasons(clean), []);
+  });
+
+  it("explains missing Tax ID, missing GL category, and pending approval on math-verified NEEDS_REVIEW uploads", () => {
+    const disco = makeDoc({
+      status: "NEEDS_REVIEW",
+      vendor: "DISCO",
+      date: "2026-12-11",
+      taxId: "",
+      category: "",
+      total: 100,
+    });
+    const reasons = getDocumentReviewReasons(disco);
+    assert.deepEqual(
+      reasons.map((r) => r.code),
+      ["missing_tax_id", "missing_category", "pending_approval"],
+    );
+    assert.equal(reasons[0].field, "taxId");
+    assert.equal(reasons[1].field, "category");
+  });
+
+  it("flags math mismatch, imputed fields, missing vendor, and schema validation errors", () => {
+    const broken = makeDoc({
+      status: "NEEDS_REVIEW",
+      vendor: "",
+      date: "2026-12-11",
+      taxId: "30590360763",
+      category: "Groceries",
+      total: 120,
+      imputed: ["items.0.price"],
+      raw: {
+        review_decisions: {
+          validation_errors: [{ path: "custom_fields.project", message: "is required" }],
+        },
+      },
+    });
+    const reasons = getDocumentReviewReasons(broken);
+    assert.deepEqual(
+      reasons.map((r) => r.code),
+      ["math_mismatch", "imputed_fields", "missing_vendor", "validation_errors"],
+    );
+    assert.deepEqual(reasons[3].details, ["custom_fields.project: is required"]);
   });
 });
