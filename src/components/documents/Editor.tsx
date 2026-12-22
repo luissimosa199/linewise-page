@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { ArrowLeft, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,9 +8,19 @@ import {
   saveDocument,
   useUpsertVendorRule,
 } from "@/lib/api-adapter";
-import { reconcileWorkbenchDraft } from "@/lib/inbox-query";
+import {
+  getDocumentReviewReasons,
+  reconcileWorkbenchDraft,
+  type DocumentReviewReason,
+} from "@/lib/inbox-query";
 import { useI18n } from "@/lib/i18n";
-import { formatMoney } from "@/lib/format";
+import {
+  formatDecimal,
+  formatEditableNumber,
+  formatMoney,
+  formatQuantity,
+  parseLocalizedNumber,
+} from "@/lib/format";
 import { StatusBadge } from "@/components/ui/status-badges";
 import type { LineItem, LineWiseDocument } from "@/types/linewise";
 import { useDocumentStrings } from "./strings";
@@ -33,21 +43,103 @@ function validId(value: string) {
   return !value || /^(\d{11}|\d{9}|[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3})$/.test(id);
 }
 
-// Allow an empty numeric field while typing without feeding NaN into reconciliation.
-function LineInput({ value, onChange, ...props }: ComponentProps<"input">) {
-  const [blank, setBlank] = useState(false);
-  return <input {...props} value={blank && value === 0 ? "" : value}
-    onFocus={e => { if (props.type === "number") e.currentTarget.select(); }}
-    onBlur={() => setBlank(false)}
-    onChange={event => {
-      setBlank(!event.currentTarget.value);
-      onChange?.(event);
-    }}/>;
+type DecimalInputProps = Omit<ComponentProps<"input">, "value" | "onChange" | "type"> & {
+  value: number;
+  locale: string;
+  decimals: 2 | 3;
+  trimTrailingZeros?: boolean;
+  minValue?: number;
+  onValueChange: (next: number) => void;
+};
+
+// Display locale-standardized decimals at rest and allow flexible "." or "," typing while focused.
+function DecimalInput({
+  value,
+  locale,
+  decimals,
+  trimTrailingZeros = false,
+  minValue,
+  onValueChange,
+  className = "",
+  ...props
+}: DecimalInputProps) {
+  const [focused, setFocused] = useState(false);
+  const [text, setText] = useState("");
+  const formatted =
+    decimals === 3 ? formatQuantity(value, locale) : formatDecimal(value, locale, 2);
+
+  function clamp(num: number) {
+    return minValue !== undefined && num < minValue ? minValue : num;
+  }
+
+  return (
+    <input
+      {...props}
+      type="text"
+      inputMode="decimal"
+      className={"tabular-nums text-right " + className}
+      value={focused ? text : formatted}
+      onFocus={(event) => {
+        const editable = formatEditableNumber(value, locale, decimals, trimTrailingZeros);
+        setText(editable);
+        setFocused(true);
+        const target = event.currentTarget;
+        requestAnimationFrame(() => target.select());
+      }}
+      onBlur={() => {
+        const parsed = parseLocalizedNumber(text, locale, { maxDecimals: decimals });
+        if (parsed !== null) {
+          onValueChange(clamp(parsed));
+        }
+        setFocused(false);
+      }}
+      onChange={(event) => {
+        const raw = event.currentTarget.value;
+        setText(raw);
+        if (!raw.trim()) {
+          onValueChange(clamp(0));
+          return;
+        }
+        const parsed = parseLocalizedNumber(raw, locale, { maxDecimals: decimals });
+        if (parsed !== null) {
+          onValueChange(clamp(parsed));
+        }
+      }}
+    />
+  );
+}
+
+export function reviewReasonText(
+  reason: DocumentReviewReason,
+  s: ReturnType<typeof useDocumentStrings>,
+): string {
+  switch (reason.code) {
+    case "math_mismatch":
+      return s.reasonMathMismatch;
+    case "imputed_fields":
+      return s.reasonImputed;
+    case "missing_items":
+      return s.reasonMissingItems;
+    case "missing_vendor":
+      return s.reasonMissingVendor;
+    case "missing_date":
+      return s.reasonMissingDate;
+    case "validation_errors":
+      return reason.details?.length
+        ? `${s.reasonValidationErrors} (${reason.details.join("; ")})`
+        : s.reasonValidationErrors;
+    case "missing_tax_id":
+      return s.reasonMissingTaxId;
+    case "missing_category":
+      return s.reasonMissingCategory;
+    case "pending_approval":
+      return s.reasonPendingApproval;
+  }
 }
 
 export default function Editor({ doc, close }: { doc: LineWiseDocument; close: () => void }) {
   const s = useDocumentStrings();
-  const { account, locale } = useI18n();
+  const { account, locale, t } = useI18n();
   const router = useRouter();
   const client = useQueryClient();
   const upsertRule = useUpsertVendorRule();
@@ -68,14 +160,31 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
   const mismatch = difference !== 0;
   const money = (amount: number) => formatMoney(amount, draft.currency, locale);
   const imputed = draft.imputed.length > 0;
+  const reviewReasons = getDocumentReviewReasons(draft, calculated);
+  const hasBlockingError = reviewReasons.some((reason) => reason.severity === "error");
+  const flaggedFields = new Map(
+    reviewReasons
+      .filter((reason): reason is DocumentReviewReason & { field: NonNullable<DocumentReviewReason["field"]> } =>
+        Boolean(reason.field),
+      )
+      .map((reason) => [reason.field, reason]),
+  );
+
+  function focusField(field: NonNullable<DocumentReviewReason["field"]>) {
+    const el = document.getElementById(`field-${field}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus();
+    }
+  }
 
   function patch(change: Partial<LineWiseDocument>) {
     setOverride(false);
     setLocalDraft((old) => ({ ...(old ?? doc), ...change }));
   }
-  function updateItem(index: number, key: keyof LineItem, value: string) {
+  function updateItem(index: number, key: keyof LineItem, value: string | number) {
     const items = draft.items.slice();
-    const item = { ...items[index], [key]: key === "name" ? value : Number(value) };
+    const item = { ...items[index], [key]: key === "name" ? String(value) : Number(value) };
     if (key === "price" || key === "quantity") {
       item.total = Math.round(Math.round(item.quantity * 1000) * Math.round(item.price * 100) / 1000) / 100;
     }
@@ -158,12 +267,62 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
       <h1 className="lw-title">{s.adjust}</h1>
       <button type="button" className="lw-btn" onClick={close}><ArrowLeft size={15}/>{s.cancel}</button>
     </header>
+    {reviewReasons.length > 0 && (
+      <div
+        role="alert"
+        className={
+          "rounded-xl border p-3.5 text-xs space-y-2 " +
+          (hasBlockingError
+            ? "border-[var(--status-error-fg)]/40 bg-[var(--status-error-bg)] text-[var(--status-error-fg)]"
+            : "border-[var(--status-warning-fg)]/40 bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]")
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 font-semibold">
+          <AlertTriangle size={15} className="shrink-0" />
+          <span>{mismatch ? s.reviewBannerMathTitle : s.reviewBannerTitle}</span>
+          <span className="ml-auto">
+            <StatusBadge status={mismatch ? "error" : "warning"}>
+              {mismatch ? undefined : t("review")}
+            </StatusBadge>
+          </span>
+        </div>
+        <ul className="list-disc space-y-1 pl-5">
+          {reviewReasons.map((reason) => (
+            <li key={reason.code} className="leading-relaxed">
+              <span>{reviewReasonText(reason, s)}</span>
+              {reason.field && (
+                <button
+                  type="button"
+                  className="ml-2 font-semibold underline hover:opacity-80"
+                  onClick={() => focusField(reason.field!)}
+                >
+                  {s.jumpToField}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
     <p className="lw-muted text-xs">{s.reviewHint}</p>
     <div className="lw-card space-y-3 p-4">
       <div className="grid min-w-0 grid-cols-1 gap-3 text-xs font-semibold sm:grid-cols-2">
-        {(["vendor","category","taxId","date","currency"] as const).map(key =>
-          <label key={key} className="min-w-0 space-y-1">{s[key]}
-            <input className={"lw-input block w-full font-normal " + (key === "taxId" ? "font-mono" : "")}
+        {(["vendor","category","taxId","date","currency"] as const).map(key => {
+          const flagged = key !== "currency" ? flaggedFields.get(key) : undefined;
+          const borderClass = flagged
+            ? flagged.severity === "error"
+              ? "border-[var(--status-error-fg)]"
+              : "border-[var(--status-warning-fg)]"
+            : "";
+          return <label key={key} className="min-w-0 space-y-1">{s[key]}
+            <input
+              id={`field-${key}`}
+              className={
+                "lw-input block w-full font-normal " +
+                (key === "taxId" ? "font-mono " : "") +
+                borderClass
+              }
+              aria-invalid={flagged ? true : undefined}
               required={key === "vendor" || key === "date" || key === "currency"}
               pattern={key === "currency" ? "[A-Z]{3}" : key === "vendor" ? ".*\\S.*" : undefined}
               title={key === "currency" ? s.currencyHint : undefined}
@@ -173,8 +332,32 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
                 if (key === "category" || key === "vendor") setRuleState(null);
                 patch({ [key]: key === "currency" ? event.target.value.toUpperCase() : event.target.value });
               }}/>
-            {key === "taxId" && <span className={"block font-normal " + (validId(draft.taxId) ? "lw-muted" : "text-[var(--status-warning-fg)]")}>{s.taxHint}</span>}
-          </label>)}
+            {flagged && key !== "taxId" && (
+              <span
+                className={
+                  "block font-normal " +
+                  (flagged.severity === "error"
+                    ? "text-[var(--status-error-fg)]"
+                    : "text-[var(--status-warning-fg)]")
+                }
+              >
+                {s.missingFieldHint}
+              </span>
+            )}
+            {key === "taxId" && (
+              <span
+                className={
+                  "block font-normal " +
+                  (flagged || !validId(draft.taxId)
+                    ? "text-[var(--status-warning-fg)]"
+                    : "lw-muted")
+                }
+              >
+                {flagged ? `${s.missingFieldHint} ${s.taxHint}` : s.taxHint}
+              </span>
+            )}
+          </label>;
+        })}
       </div>
       {draft.category.trim() && draft.vendor.trim() && draft.category !== doc.category && !ruleState &&
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3 text-xs">
@@ -197,13 +380,35 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
         {(["name","quantity","price","total"] as const).map(key => {
           const name = key === "name" ? s.description : key === "quantity" ? s.qty : key === "price" ? s.price : s.lineTotal;
           const path = `items.${i}.${key}`;
+          const inputClass =
+            "lw-input w-full px-1.5 " +
+            (draft.imputed.includes(path) ? "border-[var(--status-imputed-fg)]" : "");
           return <div key={key} className={"min-w-0 " + (key === "name" ? "" : "text-right")}>
             <label htmlFor={path} className="lw-muted mb-1 block text-xs">{name}</label>
             <div className="flex items-center gap-1">
-              <LineInput id={path} required aria-label={name + " " + (i+1)}
-                className={"lw-input w-full px-1.5 " + (draft.imputed.includes(path) ? "border-[var(--status-imputed-fg)]" : "")}
-                type={key === "name" ? "text" : "number"} step={key === "quantity" ? 0.001 : key === "name" ? undefined : 0.01}
-                value={row[key]} onChange={e => updateItem(i,key,e.target.value)}/>
+              {key === "name" ? (
+                <input
+                  id={path}
+                  required
+                  aria-label={name + " " + (i+1)}
+                  className={inputClass}
+                  type="text"
+                  value={row.name}
+                  onChange={e => updateItem(i, "name", e.target.value)}
+                />
+              ) : (
+                <DecimalInput
+                  id={path}
+                  required
+                  aria-label={name + " " + (i+1)}
+                  className={inputClass}
+                  locale={locale}
+                  decimals={key === "quantity" ? 3 : 2}
+                  trimTrailingZeros={key === "quantity"}
+                  value={row[key]}
+                  onValueChange={next => updateItem(i, key, next)}
+                />
+              )}
               {flag(path)}
             </div>
           </div>;
@@ -215,8 +420,16 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
           <div key={key} className="min-w-0 text-right">
             <label htmlFor={key} className="lw-muted mb-1 block text-xs">{s[key]}</label>
             <div className="flex items-center gap-1">
-              <LineInput id={key} type="number" required step={0.01} min={key === "discounts" ? 0 : undefined} className="lw-input w-full px-1.5"
-                value={draft[key]} onChange={event => patch({[key]:Number(event.target.value)})}/>
+              <DecimalInput
+                id={key}
+                required
+                className="lw-input w-full px-1.5"
+                locale={locale}
+                decimals={2}
+                minValue={key === "discounts" ? 0 : undefined}
+                value={draft[key]}
+                onValueChange={next => patch({ [key]: next })}
+              />
               {flag(key)}
             </div>
           </div>)}

@@ -6,6 +6,7 @@ import {
   compareDocuments,
   computeInboxSummary,
   DEFAULT_INBOX_STATE,
+  getDocumentReviewReasons,
   hasInFlightUploads,
   inboxQueryKey,
   isInFlightUploadStatus,
@@ -24,6 +25,13 @@ import {
   normalizeVendorName,
   vendorRulesQueryKey,
 } from "../src/lib/vendor-rules.ts";
+
+import {
+  formatDecimal,
+  formatEditableNumber,
+  getLocaleDecimalSeparator,
+  parseLocalizedNumber,
+} from "../src/lib/format.ts";
 
 function makeDoc(overrides = {}) {
   const id = overrides.id ?? "11111111-1111-4111-8111-111111111111";
@@ -306,3 +314,93 @@ describe("vendor rules matching and account scoping", () => {
   });
 });
 
+describe("locale decimal formatting and parsing", () => {
+  it("formats currency amounts with consistent 2-decimal precision and editable strings", () => {
+    assert.equal(getLocaleDecimalSeparator("es-AR"), ",");
+    assert.equal(getLocaleDecimalSeparator("en-US"), ".");
+
+    assert.equal(formatDecimal(13600, "es-AR", 2), "13.600,00");
+    assert.equal(formatDecimal(79600.57, "es-AR", 2), "79.600,57");
+    assert.equal(formatDecimal(13600, "en-US", 2), "13,600.00");
+    assert.equal(formatDecimal(79600.57, "en-US", 2), "79,600.57");
+
+    assert.equal(formatEditableNumber(13600, "es-AR", 2), "13600,00");
+    assert.equal(formatEditableNumber(13600, "en-US", 2), "13600.00");
+    assert.equal(formatEditableNumber(1, "es-AR", 3, true), "1");
+    assert.equal(formatEditableNumber(1.576, "es-AR", 3, true), "1,576");
+    assert.equal(formatEditableNumber(1.576, "en-US", 3, true), "1.576");
+  });
+
+  it("parses locale-formatted, dot-decimal, comma-decimal, and integer numbers reliably", () => {
+    assert.equal(parseLocalizedNumber("13.600,00", "es-AR", { maxDecimals: 2 }), 13600);
+    assert.equal(parseLocalizedNumber("79.600,57", "es-AR", { maxDecimals: 2 }), 79600.57);
+    assert.equal(parseLocalizedNumber("14182.42", "es-AR", { maxDecimals: 2 }), 14182.42);
+    assert.equal(parseLocalizedNumber("14182,42", "es-AR", { maxDecimals: 2 }), 14182.42);
+    assert.equal(parseLocalizedNumber("13.600", "es-AR", { maxDecimals: 2 }), 13600);
+    assert.equal(parseLocalizedNumber("1.576", "es-AR", { maxDecimals: 3 }), 1.576);
+    assert.equal(parseLocalizedNumber("1,576", "es-AR", { maxDecimals: 3 }), 1.576);
+
+    assert.equal(parseLocalizedNumber("13,600.00", "en-US", { maxDecimals: 2 }), 13600);
+    assert.equal(parseLocalizedNumber("79,600.57", "en-US", { maxDecimals: 2 }), 79600.57);
+    assert.equal(parseLocalizedNumber("13,600", "en-US", { maxDecimals: 2 }), 13600);
+    assert.equal(parseLocalizedNumber("14182,42", "en-US", { maxDecimals: 2 }), 14182.42);
+    assert.equal(parseLocalizedNumber("−250,50", "es-AR", { maxDecimals: 2 }), -250.5);
+
+    assert.equal(parseLocalizedNumber("", "es-AR"), null);
+    assert.equal(parseLocalizedNumber("-", "es-AR"), null);
+    assert.equal(parseLocalizedNumber("abc", "es-AR"), null);
+  });
+});
+
+describe("document review reasons", () => {
+  it("returns no reasons for a verified, reconciled document", () => {
+    const clean = makeDoc({
+      status: "VERIFIED",
+      taxId: "30590360763",
+      category: "Groceries",
+      total: 100,
+    });
+    assert.deepEqual(getDocumentReviewReasons(clean), []);
+  });
+
+  it("explains missing Tax ID, missing GL category, and pending approval on math-verified NEEDS_REVIEW uploads", () => {
+    const disco = makeDoc({
+      status: "NEEDS_REVIEW",
+      vendor: "DISCO",
+      date: "2026-12-11",
+      taxId: "",
+      category: "",
+      total: 100,
+    });
+    const reasons = getDocumentReviewReasons(disco);
+    assert.deepEqual(
+      reasons.map((r) => r.code),
+      ["missing_tax_id", "missing_category", "pending_approval"],
+    );
+    assert.equal(reasons[0].field, "taxId");
+    assert.equal(reasons[1].field, "category");
+  });
+
+  it("flags math mismatch, imputed fields, missing vendor, and schema validation errors", () => {
+    const broken = makeDoc({
+      status: "NEEDS_REVIEW",
+      vendor: "",
+      date: "2026-12-11",
+      taxId: "30590360763",
+      category: "Groceries",
+      total: 120,
+      imputed: ["items.0.price"],
+      raw: {
+        review_decisions: {
+          validation_errors: [{ path: "custom_fields.project", message: "is required" }],
+        },
+      },
+    });
+    const reasons = getDocumentReviewReasons(broken);
+    assert.deepEqual(
+      reasons.map((r) => r.code),
+      ["math_mismatch", "imputed_fields", "missing_vendor", "validation_errors"],
+    );
+    assert.deepEqual(reasons[3].details, ["custom_fields.project: is required"]);
+  });
+});

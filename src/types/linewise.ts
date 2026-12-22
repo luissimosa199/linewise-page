@@ -60,6 +60,7 @@ export interface ReceiptStatus {
       total_amount: Field;
       currency?: Field;
       tax_id?: Field;
+      category?: Field;
     }[];
     items: { name: Field; quantity: Field; price: Field; total: Field }[];
     adjustments: { name: Field; total: Field }[];
