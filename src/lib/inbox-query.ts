@@ -355,6 +355,7 @@ export function reconcileWorkbenchDraft<T>({
 
 export type ReviewReasonCode =
   | "math_mismatch"
+  | "row_math_mismatch"
   | "imputed_fields"
   | "missing_items"
   | "missing_vendor"
@@ -395,24 +396,71 @@ function extractValidationErrors(raw: unknown): string[] {
 export function getDocumentReviewReasons(
   doc: Pick<
     LineWiseDocument,
-    "status" | "vendor" | "date" | "taxId" | "category" | "items" | "taxes" | "perceptions" | "discounts" | "total" | "imputed" | "raw"
-  >,
+    | "status"
+    | "vendor"
+    | "date"
+    | "taxId"
+    | "category"
+    | "items"
+    | "taxes"
+    | "perceptions"
+    | "discounts"
+    | "total"
+    | "imputed"
+    | "raw"
+  > &
+    Partial<Pick<LineWiseDocument, "mathReconciliation" | "mathOverride">>,
   calculatedTotal?: number,
 ): DocumentReviewReason[] {
   if (doc.status === "PROCESSING" || doc.status === "FAILED") return [];
 
-  const cents = (n: number) => Math.round(n * 100);
+  const cents = (n: number) => Math.round((n + Math.sign(n) * Number.EPSILON) * 100);
+  const itemsCents = doc.items.reduce((sum, row) => sum + cents(row.total), 0);
+  const exclusiveComputed =
+    (itemsCents + cents(doc.taxes) + cents(doc.perceptions) - cents(doc.discounts)) / 100;
+  const inclusiveComputed = (itemsCents - cents(doc.discounts)) / 100;
+  const isTaxInclusiveVerified =
+    (doc.taxes > 0 && cents(inclusiveComputed) === cents(doc.total)) ||
+    (doc.mathReconciliation?.tax_mode === "inclusive" &&
+      cents(inclusiveComputed) === cents(doc.total));
   const computed =
-    calculatedTotal ??
-    (doc.items.reduce((sum, row) => sum + cents(row.total), 0) +
-      cents(doc.taxes) +
-      cents(doc.perceptions) -
-      cents(doc.discounts)) /
-      100;
+    calculatedTotal ?? (isTaxInclusiveVerified ? inclusiveComputed : exclusiveComputed);
+
+  const rowErrorIndices: number[] = [];
+  doc.items.forEach((row, index) => {
+    if (row.quantity > 0 && row.price > 0) {
+      const expectedCents = Math.round((Math.round(row.quantity * 1000) * cents(row.price)) / 1000);
+      if (Math.abs(cents(row.total) - expectedCents) > 1) {
+        rowErrorIndices.push(index + 1);
+      }
+    }
+  });
+
+  const isOverridden =
+    Boolean(doc.mathOverride?.reason?.trim()) ||
+    doc.mathReconciliation?.status === "overridden";
 
   const reasons: DocumentReviewReason[] = [];
-  if (cents(computed) !== cents(doc.total)) {
-    reasons.push({ code: "math_mismatch", severity: "error" });
+  if (!isOverridden && cents(computed) !== cents(doc.total)) {
+    const details: string[] = [];
+    if (doc.mathReconciliation?.flags?.includes("POSSIBLE_MISSING_ITEM")) {
+      details.push("POSSIBLE_MISSING_ITEM");
+    }
+    if (doc.mathReconciliation?.flags?.includes("POSSIBLE_OVERCOUNT_OR_DUPLICATE")) {
+      details.push("POSSIBLE_OVERCOUNT_OR_DUPLICATE");
+    }
+    reasons.push({
+      code: "math_mismatch",
+      severity: "error",
+      ...(details.length ? { details } : {}),
+    });
+  }
+  if (!isOverridden && rowErrorIndices.length > 0) {
+    reasons.push({
+      code: "row_math_mismatch",
+      severity: "error",
+      details: rowErrorIndices.map((n) => `#${n}`),
+    });
   }
   if (doc.imputed.length > 0) {
     reasons.push({ code: "imputed_fields", severity: "warning" });

@@ -34,21 +34,22 @@ import {
   type InboxQueryState,
   type InboxSummary,
 } from "@/lib/inbox-query";
+import {
+  evaluateDocumentMath,
+  parseChunkSummary,
+  parseMathOverrideAudit,
+  parseMathReconciliationReport,
+  parseTaxBreakdownLines,
+} from "@/lib/math-reconciliation";
 import type { Ticket, TicketsRequest } from "@/types";
 import type { LineWiseDocument, ReceiptStatus } from "@/types/linewise";
 
 export const documentKey = ["documents"] as const;
 const pending: string[] = [];
-const cents = (amount: number) => Math.round(amount * 100);
+const cents = (amount: number) => Math.round((amount + Math.sign(amount) * Number.EPSILON) * 100);
 
 export function reconcile(doc: LineWiseDocument) {
-  return (
-    (doc.items.reduce((sum, row) => sum + cents(row.total), 0) +
-      cents(doc.taxes) +
-      cents(doc.perceptions) -
-      cents(doc.discounts)) /
-    100
-  );
+  return evaluateDocumentMath(doc).computed_total;
 }
 
 type SavedTicket = Ticket;
@@ -65,6 +66,8 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     undefined;
   const ticketId = ticket?.id ?? upload?.ticket_id ?? undefined;
   const imputed: string[] = [];
+  const originalExtraction =
+    (ticket?.original_extraction as ReceiptStatus["parse_result"]) ?? parsed ?? null;
   const items = (ticket?.ticket_items ?? parsed?.items ?? []).map((line, index) => {
     for (const field of ["name", "quantity", "price", "total"] as const) {
       if (line[field] == null || line[field] === "") imputed.push(`items.${index}.${field}`);
@@ -72,7 +75,17 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     const quantity = Number(line.quantity ?? 1);
     const total = Number(line.total ?? quantity * Number(line.price));
     const price = Number(line.price ?? (quantity ? total / quantity : 0));
-    return { name: line.name ?? "", quantity, total, price };
+    const rawProvenance =
+      "chunk_provenance" in line
+        ? line.chunk_provenance
+        : originalExtraction?.items?.[index]?.chunk_provenance;
+    return {
+      name: line.name ?? "",
+      quantity,
+      total,
+      price,
+      ...(rawProvenance ? { chunkProvenance: rawProvenance } : {}),
+    };
   });
   const adjustments = ticket
     ? (ticket.discount?.desc_items ?? []).map((row) => ({
@@ -86,11 +99,19 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
       ? Number(ticket.taxes)
       : adjustments.reduce((sum, row) => sum + Math.max(0, cents(row.total)), 0) / 100;
   const perceptions = ticket && ticket.perceptions !== undefined ? Number(ticket.perceptions) : 0;
-  const originalExtraction =
-    (ticket?.original_extraction as ReceiptStatus["parse_result"]) ?? parsed ?? null;
   const provenance =
     ticket?.provenance && typeof ticket.provenance === "object"
-      ? (ticket.provenance as { page_count?: unknown; source_content_type?: unknown })
+      ? (ticket.provenance as {
+          page_count?: unknown;
+          source_content_type?: unknown;
+          chunk_summary?: unknown;
+          math_reconciliation?: unknown;
+          tax_lines?: unknown;
+        })
+      : undefined;
+  const reviewDecisions =
+    ticket?.review_decisions && typeof ticket.review_decisions === "object"
+      ? (ticket.review_decisions as { math_override?: unknown })
       : undefined;
   const rawPageCount = Number(
     parsed?.page_count ?? originalExtraction?.page_count ?? provenance?.page_count ?? 1,
@@ -101,6 +122,18 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     parsed?.source_content_type ??
     originalExtraction?.source_content_type ??
     (typeof provenance?.source_content_type === "string" ? provenance.source_content_type : undefined);
+  const chunkSummary = parseChunkSummary(
+    parsed?.chunk_summary ?? originalExtraction?.chunk_summary ?? provenance?.chunk_summary,
+  );
+  const mathReconciliation = parseMathReconciliationReport(
+    ticket?.math_reconciliation ??
+      provenance?.math_reconciliation ??
+      parsed?.math_reconciliation ??
+      originalExtraction?.math_reconciliation,
+  );
+  const mathOverride =
+    parseMathOverrideAudit(reviewDecisions?.math_override) ?? mathReconciliation?.override ?? null;
+  const taxLines = parseTaxBreakdownLines(provenance?.tax_lines);
 
   const doc: LineWiseDocument = {
     id: raw.id,
@@ -114,6 +147,10 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     originalUrl: uploadId ? `/api/receipt-uploads/${uploadId}/original` : undefined,
     pageCount,
     sourceContentType,
+    chunkSummary,
+    mathReconciliation,
+    mathOverride,
+    taxLines,
     vendor: header?.supermarket ?? "",
     taxId: header?.tax_id ?? "",
     address: header?.address ?? "",
@@ -139,12 +176,14 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     doc.total = reconcile(doc);
     imputed.push("total");
   }
+  const liveMath = evaluateDocumentMath(doc);
   if (
     !items.length ||
     !doc.vendor ||
     !doc.date ||
     imputed.length ||
-    cents(reconcile(doc)) !== cents(doc.total) ||
+    liveMath.status === "mismatch" ||
+    parsed?.review_status === "needs_review" ||
     ticket?.review_status === "needs_review"
   ) {
     doc.status = "NEEDS_REVIEW";
@@ -188,6 +227,7 @@ export function buildTicketPayload(doc: LineWiseDocument) {
       desc_amount: Number(Math.max(0, doc.discounts - totalAdjustmentsDiscount).toFixed(2)),
     });
   }
+  const liveMath = evaluateDocumentMath(doc);
   return {
     supermarket: doc.vendor.trim(),
     address: doc.address.trim(),
@@ -199,10 +239,22 @@ export function buildTicketPayload(doc: LineWiseDocument) {
     total_amount: doc.total,
     taxes: doc.taxes,
     perceptions: doc.perceptions,
+    ...(doc.taxLines && doc.taxLines.length > 0 ? { tax_lines: doc.taxLines } : {}),
+    ...(doc.mathOverride?.reason?.trim()
+      ? {
+          math_override: {
+            reason: doc.mathOverride.reason.trim(),
+            note: doc.mathOverride.note?.trim() || null,
+            delta_accepted: liveMath.delta,
+          },
+        }
+      : doc.mathOverride === null
+      ? { math_override: null }
+      : {}),
     review_status: doc.status === "VERIFIED" ? "verified" : "needs_review",
     review_decisions: {
       imputed: doc.imputed,
-      reconciled_total: reconcile(doc),
+      reconciled_total: liveMath.computed_total,
     },
     ticket_items: doc.items.map((item) => ({
       name: item.name,
