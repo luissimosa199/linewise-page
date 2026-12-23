@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, LoaderCircle } from "lucide-react";
 import { MoneyCell } from "@/components/ui/MoneyCell";
 import { StatusBadge } from "@/components/ui/status-badges";
-import { reconcile } from "@/lib/api-adapter";
+import { evaluateDocumentMath } from "@/lib/math-reconciliation";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { LineWiseDocument } from "@/types/linewise";
@@ -23,9 +23,11 @@ function State({ doc }: { doc: LineWiseDocument }) {
     case "VERIFIED": return <StatusBadge status="verified"/>;
     case "PROCESSING": return <span className="lw-badge"><LoaderCircle className="animate-spin" size={13}/>{m.processing}</span>;
     case "FAILED": return <StatusBadge status="error">{m.failed}</StatusBadge>;
-    case "NEEDS_REVIEW":
+    case "NEEDS_REVIEW": {
       if (doc.imputed.length) return <StatusBadge status="imputed"/>;
-      return <StatusBadge status="error">{reconcile(doc) === doc.total ? t("review") : t("error")}</StatusBadge>;
+      const math = evaluateDocumentMath(doc);
+      return <StatusBadge status="error">{math.status === "mismatch" ? t("error") : t("review")}</StatusBadge>;
+    }
   }
 }
 

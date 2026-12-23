@@ -1,8 +1,72 @@
+export type MathReconciliationStatus = "verified" | "mismatch" | "overridden";
+export type MathTaxMode = "inclusive" | "exclusive" | "unknown";
+
+export type MathReconciliationFlag =
+  | "LINE_MATH_MISMATCH"
+  | "SUBTOTAL_MISMATCH"
+  | "GRAND_TOTAL_MISMATCH"
+  | "POSSIBLE_MISSING_ITEM"
+  | "POSSIBLE_OVERCOUNT_OR_DUPLICATE"
+  | "MISSING_EXTRACTED_TOTAL"
+  | "NO_LINE_ITEMS"
+  | "TAX_INCLUSIVE_MATCH";
+
+export interface MismatchedLineItem {
+  index: number;
+  expected_total: number;
+  extracted_total: number;
+  delta: number;
+  confidence: number;
+}
+
+export interface MathOverrideAudit {
+  reason: string;
+  note?: string | null;
+  delta_accepted: number;
+  overridden_by: string;
+  overridden_at: string;
+}
+
+export interface TaxBreakdownLine {
+  label: string;
+  category: "tax" | "perception";
+  rate?: number | null;
+  amount: number;
+  gl_account?: string | null;
+}
+
+export interface ItemChunkProvenance {
+  chunk_indices: number[];
+  page_numbers?: number[];
+  deduplicated?: boolean;
+}
+
+export interface ChunkExtractionSummary {
+  chunk_count: number;
+  boundary_duplicates_removed: number;
+  strategy: "single_pass" | "page_chunks" | "overlapping_transcript_chunks";
+}
+
+export interface MathReconciliationReport {
+  status: MathReconciliationStatus;
+  tax_mode: MathTaxMode;
+  computed_subtotal: number;
+  computed_total: number;
+  extracted_total: number | null;
+  delta: number;
+  mismatched_line_indices: MismatchedLineItem[];
+  flags: MathReconciliationFlag[];
+  currency?: string;
+  tolerance_cents?: number;
+  override?: MathOverrideAudit;
+}
+
 export interface LineItem {
   name: string;
   quantity: number;
   price: number;
   total: number;
+  chunkProvenance?: ItemChunkProvenance;
 }
 
 export interface Adjustment {
@@ -20,6 +84,10 @@ export interface LineWiseDocument {
   previewUrl?: string;
   pageCount?: number;
   sourceContentType?: string;
+  chunkSummary?: ChunkExtractionSummary;
+  mathReconciliation?: MathReconciliationReport;
+  mathOverride?: MathOverrideAudit | null;
+  taxLines?: TaxBreakdownLine[];
   vendor: string;
   date: string;
   address: string;
@@ -52,6 +120,10 @@ export interface ReceiptStatus {
   parse_result?: {
     page_count?: number;
     source_content_type?: string;
+    chunk_summary?: ChunkExtractionSummary;
+    math_reconciliation?: MathReconciliationReport;
+    review_status?: "verified" | "needs_review";
+    validation_errors?: Array<{ path?: string; message?: string; code?: string }>;
     tickets: {
       supermarket: Field;
       address: Field;
@@ -62,7 +134,13 @@ export interface ReceiptStatus {
       tax_id?: Field;
       category?: Field;
     }[];
-    items: { name: Field; quantity: Field; price: Field; total: Field }[];
+    items: {
+      name: Field;
+      quantity: Field;
+      price: Field;
+      total: Field;
+      chunk_provenance?: ItemChunkProvenance;
+    }[];
     adjustments: { name: Field; total: Field }[];
   } | null;
 }

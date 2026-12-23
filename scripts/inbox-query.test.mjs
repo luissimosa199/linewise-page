@@ -33,6 +33,15 @@ import {
   parseLocalizedNumber,
 } from "../src/lib/format.ts";
 
+import {
+  evaluateDocumentMath,
+  parseChunkSummary,
+  parseMathReconciliationReport,
+  parseTaxBreakdownLines,
+  shouldExposePerceptionsByDefault,
+  summarizeTaxLines,
+} from "../src/lib/math-reconciliation.ts";
+
 function makeDoc(overrides = {}) {
   const id = overrides.id ?? "11111111-1111-4111-8111-111111111111";
   return {
@@ -55,6 +64,10 @@ function makeDoc(overrides = {}) {
     status: overrides.status ?? "VERIFIED",
     imputed: overrides.imputed ?? [],
     duplicateOf: overrides.duplicateOf,
+    mathReconciliation: overrides.mathReconciliation,
+    mathOverride: overrides.mathOverride,
+    taxLines: overrides.taxLines,
+    chunkSummary: overrides.chunkSummary,
     synced: overrides.synced ?? true,
     raw: overrides.raw ?? { created_at: "2026-12-10T12:00:00.000Z" },
   };
@@ -402,5 +415,152 @@ describe("document review reasons", () => {
       ["math_mismatch", "imputed_fields", "missing_vendor", "validation_errors"],
     );
     assert.deepEqual(reasons[3].details, ["custom_fields.project: is required"]);
+  });
+
+  it("flags row-level qty * unit_price mismatches and suppresses math error when overridden or tax-inclusive", () => {
+    const rowBroken = makeDoc({
+      status: "NEEDS_REVIEW",
+      taxId: "30548083156",
+      category: "Groceries",
+      items: [{ name: "Cafe", quantity: 2, price: 50, total: 120 }],
+      total: 120,
+    });
+    const reasons = getDocumentReviewReasons(rowBroken);
+    assert.deepEqual(
+      reasons.map((r) => r.code),
+      ["row_math_mismatch"],
+    );
+    assert.deepEqual(reasons[0].details, ["#1"]);
+
+    const taxInclusive = makeDoc({
+      status: "VERIFIED",
+      taxId: "30548083156",
+      category: "Groceries",
+      items: [{ name: "Leche", quantity: 2, price: 1500, total: 3000 }],
+      taxes: 520.66, // Informational IVA included in item prices
+      discounts: 0,
+      total: 3000,
+    });
+    assert.deepEqual(getDocumentReviewReasons(taxInclusive), []);
+
+    const overridden = makeDoc({
+      status: "VERIFIED",
+      taxId: "30548083156",
+      category: "Dining & Restaurants",
+      items: [{ name: "Lunch", quantity: 1, price: 50, total: 50 }],
+      total: 58,
+      mathOverride: {
+        reason: "Tip",
+        note: "15% tip",
+        delta_accepted: 8,
+        overridden_by: "bookkeeper@example.com",
+        overridden_at: "2026-12-22T20:00:00.000Z",
+      },
+    });
+    assert.deepEqual(getDocumentReviewReasons(overridden), []);
+  });
+});
+
+describe("client deterministic math reconciliation and regional tax breakdown", () => {
+  it("evaluates tax-exclusive, tax-inclusive, row errors, and override states in integer cents", () => {
+    // 1. Tax-exclusive with >=2 distinct Percepciones jurisdictions
+    const taxLines = [
+      { label: "IVA 21%", category: "tax", rate: 21, amount: 210, gl_account: "1105" },
+      { label: "Percepción IIBB CABA", category: "perception", rate: 3, amount: 30, gl_account: "1106" },
+      { label: "Percepción IIBB PBA", category: "perception", rate: 3.5, amount: 35, gl_account: "1107" },
+    ];
+    const sums = summarizeTaxLines(taxLines);
+    assert.deepEqual(sums, { taxes: 210, perceptions: 65 });
+
+    const exclusiveDoc = makeDoc({
+      currency: "ARS",
+      items: [{ name: "Insumos", quantity: 2, price: 500, total: 1000 }],
+      taxes: sums.taxes,
+      perceptions: sums.perceptions,
+      discounts: 50,
+      total: 1225,
+    });
+    const exclusiveReport = evaluateDocumentMath(exclusiveDoc);
+    assert.equal(exclusiveReport.status, "verified");
+    assert.equal(exclusiveReport.tax_mode, "exclusive");
+    assert.equal(exclusiveReport.delta, 0);
+
+    // 2. Tax-inclusive LATAM supermarket receipt
+    const inclusiveReport = evaluateDocumentMath(
+      makeDoc({
+        currency: "ARS",
+        items: [{ name: "Leche", quantity: 2, price: 1500, total: 3000 }],
+        taxes: 520.66,
+        perceptions: 0,
+        discounts: 300,
+        total: 2700,
+      }),
+    );
+    assert.equal(inclusiveReport.status, "verified");
+    assert.equal(inclusiveReport.tax_mode, "inclusive");
+    assert.equal(inclusiveReport.delta, 0);
+
+    // 3. Single-row mismatch + grand-total mismatch -> overridden when reason is provided
+    const mismatchDoc = makeDoc({
+      currency: "USD",
+      items: [
+        { name: "Coffee", quantity: 2, price: 4.5, total: 10 },
+      ],
+      total: 14,
+    });
+    const mismatchReport = evaluateDocumentMath(mismatchDoc);
+    assert.equal(mismatchReport.status, "mismatch");
+    assert.equal(mismatchReport.delta, 4);
+    assert.equal(mismatchReport.mismatched_line_indices.length, 1);
+    assert.equal(mismatchReport.mismatched_line_indices[0].expected_total, 9);
+
+    const overriddenReport = evaluateDocumentMath({
+      ...mismatchDoc,
+      mathOverride: {
+        reason: "Tip",
+        note: null,
+        delta_accepted: 4,
+        overridden_by: "user@example.com",
+        overridden_at: "2026-12-22T20:00:00.000Z",
+      },
+    });
+    assert.equal(overriddenReport.status, "overridden");
+    assert.equal(overriddenReport.override?.reason, "Tip");
+  });
+
+  it("exposes perceptions by default for LATAM currencies and parses backend payloads safely", () => {
+    assert.equal(shouldExposePerceptionsByDefault("ARS"), true);
+    assert.equal(shouldExposePerceptionsByDefault("MXN"), true);
+    assert.equal(shouldExposePerceptionsByDefault("COP"), true);
+    assert.equal(shouldExposePerceptionsByDefault("CLP"), true);
+    assert.equal(shouldExposePerceptionsByDefault("PEN"), true);
+    assert.equal(shouldExposePerceptionsByDefault("USD"), false);
+    assert.equal(shouldExposePerceptionsByDefault("EUR"), false);
+
+    assert.deepEqual(
+      parseChunkSummary({ chunk_count: 3, boundary_duplicates_removed: 2, strategy: "page_chunks" }),
+      { chunk_count: 3, boundary_duplicates_removed: 2, strategy: "page_chunks" },
+    );
+    assert.equal(parseChunkSummary({ chunk_count: 0 }), undefined);
+
+    const parsedReport = parseMathReconciliationReport({
+      status: "mismatch",
+      tax_mode: "unknown",
+      computed_subtotal: 100,
+      computed_total: 100,
+      extracted_total: 120,
+      delta: 20,
+      mismatched_line_indices: [{ index: 0, expected_total: 90, extracted_total: 100, delta: 10, confidence: 0.7 }],
+      flags: ["LINE_MATH_MISMATCH", "GRAND_TOTAL_MISMATCH"],
+    });
+    assert.equal(parsedReport?.status, "mismatch");
+    assert.equal(parsedReport?.mismatched_line_indices.length, 1);
+
+    const parsedLines = parseTaxBreakdownLines([
+      { label: "IVA 21%", category: "tax", rate: 21, amount: 210, gl_account: "1105" },
+      { label: "", category: "tax", amount: 10 },
+    ]);
+    assert.equal(parsedLines.length, 1);
+    assert.equal(parsedLines[0].label, "IVA 21%");
   });
 });
