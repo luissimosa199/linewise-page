@@ -3,20 +3,20 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Camera, Check, GitCompareArrows, LoaderCircle, Pencil, ScanLine, Trash2 } from "lucide-react";
+import { ArrowLeft, Camera, Check, GitCompareArrows, Layers, LoaderCircle, Pencil, ScanLine, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   deleteDocument,
   getInboxReturnHref,
   invalidateAccountDocuments,
   normalizeDocument,
-  reconcile,
   saveUpload,
   useAllSavedDocuments,
   useDocument,
   useUntrackUploads,
 } from "@/lib/api-adapter";
 import { annotateExactDuplicates, getDocumentReviewReasons, inboxScopeKey } from "@/lib/inbox-query";
+import { evaluateDocumentMath } from "@/lib/math-reconciliation";
 import { useDestinations } from "@/lib/adapters/workspace";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatQuantity } from "@/lib/format";
@@ -141,7 +141,12 @@ export default function DocumentDetail({ id, diff }: { id: string; diff: boolean
 function Workbench({ doc, duplicate, backHref }: { doc: LineWiseDocument; duplicate: boolean; backHref: string }) {
   const s = useDocumentStrings();
   const { account } = useI18n();
-  const [editing, setEditing] = useState(() => doc.status === "NEEDS_REVIEW" || !!doc.imputed.length || reconcile(doc) !== doc.total);
+  const [editing, setEditing] = useState(
+    () =>
+      doc.status === "NEEDS_REVIEW" ||
+      !!doc.imputed.length ||
+      evaluateDocumentMath(doc).status === "mismatch",
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -216,8 +221,14 @@ function ReceiptSummary({ doc, edit, compare, duplicate }: {
   const { locale, t } = useI18n();
   const [destinations] = useDestinations();
   const money = (amount: number) => <MoneyCell amount={amount} currency={doc.currency}/>;
-  const subtotal = doc.items.reduce((sum, item) => sum + Math.round(item.total * 100), 0) / 100;
-  const reviewReasons = !compare ? getDocumentReviewReasons(doc, reconcile(doc)) : [];
+  const liveMath = evaluateDocumentMath(doc);
+  const subtotal = liveMath.computed_subtotal;
+  const rowErrorMap = new Map(
+    liveMath.mismatched_line_indices.map((entry) => [entry.index, entry]),
+  );
+  const hasMathMismatch = liveMath.status === "mismatch";
+  const isOverridden = liveMath.status === "overridden";
+  const reviewReasons = !compare ? getDocumentReviewReasons(doc, liveMath.computed_total) : [];
   const hasBlockingError = reviewReasons.some((r) => r.severity === "error");
   const names = { sheets: "Google Sheets", drive: "Google Drive", s3: "S3", qbo: "QuickBooks", netsuite: "NetSuite", webhook: "Webhook" };
   function highlight(field: keyof LineWiseDocument) {
@@ -227,13 +238,37 @@ function ReceiptSummary({ doc, edit, compare, duplicate }: {
     <div className="space-y-3 border-b p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
-          {doc.total !== reconcile(doc) ? <StatusBadge status="error"/> :
+          {hasMathMismatch ? <StatusBadge status="error"/> :
+            isOverridden ? <StatusBadge status="warning">{s.overrideBadge}</StatusBadge> :
             doc.imputed.length ? <StatusBadge status="imputed"/> :
             doc.status === "NEEDS_REVIEW" ? <StatusBadge status="warning">{t("review")}</StatusBadge> : <StatusBadge status="verified"/>}
+          {liveMath.tax_mode === "inclusive" && (
+            <span className="lw-badge text-[11px] font-medium">{s.taxInclusiveBadge}</span>
+          )}
+          {doc.chunkSummary && doc.chunkSummary.chunk_count > 1 && (
+            <span className="lw-badge text-[11px] font-medium">
+              <Layers size={12} />
+              {doc.chunkSummary.chunk_count} {s.chunkPages}
+              {doc.chunkSummary.boundary_duplicates_removed > 0 &&
+                ` · ${doc.chunkSummary.boundary_duplicates_removed} ${s.chunkDeduped}`}
+            </span>
+          )}
           {duplicate && <StatusBadge status="warning"/>}
         </div>
         {edit && <button onClick={edit} className="lw-btn text-muted-foreground"><Pencil size={14}/>{s.edit}</button>}
       </div>
+      {isOverridden && liveMath.override && (
+        <div className="rounded-lg border border-[var(--status-warning-fg)]/40 bg-[var(--status-warning-bg)] p-3 text-xs text-[var(--status-warning-fg)]">
+          <strong>{s.overrideAuditPrefix}</strong> ({liveMath.override.reason})
+          {liveMath.override.overridden_by ? ` · ${liveMath.override.overridden_by}` : ""}
+          {" · Δ "}
+          <span className="tabular-nums font-semibold">
+            {liveMath.override.delta_accepted >= 0 ? "+" : ""}
+            <MoneyCell amount={liveMath.override.delta_accepted} currency={doc.currency}/>
+          </span>
+          {liveMath.override.note ? ` — ${liveMath.override.note}` : ""}
+        </div>
+      )}
       {reviewReasons.length > 0 && (
         <div
           role="alert"
@@ -245,7 +280,7 @@ function ReceiptSummary({ doc, edit, compare, duplicate }: {
           }
         >
           <p className="font-semibold">
-            {doc.total !== reconcile(doc) ? s.reviewBannerMathTitle : s.reviewBannerTitle}
+            {hasMathMismatch ? s.reviewBannerMathTitle : s.reviewBannerTitle}
           </p>
           <ul className="list-disc space-y-0.5 pl-4">
             {reviewReasons.map((reason) => (
@@ -265,13 +300,31 @@ function ReceiptSummary({ doc, edit, compare, duplicate }: {
     <div className="p-4 sm:p-5">
       <h2 className="lw-muted mb-2 text-[11px] font-semibold uppercase tracking-wider">{s.items} ({doc.items.length})</h2>
       <ul className="divide-y divide-border">
-        {doc.items.map((item,i) => <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-3 text-[13px]">
-          <div className="min-w-0 flex-1 basis-32">
-            <div className="break-words font-medium">{item.name || "—"}</div>
-            <div className="lw-muted mt-1 flex flex-wrap items-center gap-1 text-xs tabular-nums">{formatQuantity(item.quantity, locale)} × {money(item.price)}</div>
-          </div>
-          <span className="ml-auto font-semibold">{money(item.total)}</span>
-        </li>)}
+        {doc.items.map((item,i) => {
+          const rowErr = rowErrorMap.get(i);
+          const pageTag = item.chunkProvenance?.page_numbers?.length
+            ? `${s.chunkPageTag}${item.chunkProvenance.page_numbers.join("–")}`
+            : null;
+          return <li key={i} className={"flex flex-wrap items-center justify-between gap-2 py-3 text-[13px] " + (rowErr ? "rounded-md bg-[var(--status-error-bg)]/50 px-2" : "")}>
+            <div className="min-w-0 flex-1 basis-32">
+              <div className="flex flex-wrap items-center gap-1.5 break-words font-medium">
+                <span>{item.name || "—"}</span>
+                {pageTag && (
+                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    {pageTag}
+                  </span>
+                )}
+              </div>
+              <div className="lw-muted mt-1 flex flex-wrap items-center gap-1 text-xs tabular-nums">{formatQuantity(item.quantity, locale)} × {money(item.price)}</div>
+              {rowErr && (
+                <div className="mt-1 text-xs font-medium text-[var(--status-error-fg)] tabular-nums">
+                  {s.rowMathError}: {money(rowErr.expected_total)}
+                </div>
+              )}
+            </div>
+            <span className="ml-auto font-semibold">{money(item.total)}</span>
+          </li>;
+        })}
       </ul>
       <dl className="mt-2 space-y-2 border-t pt-4 text-[13px]">
         {([["subtotal",subtotal],["taxes",doc.taxes],["perceptions",doc.perceptions],["discounts",-doc.discounts],["total",doc.total]] as const).map(([key,value]) =>
@@ -279,6 +332,23 @@ function ReceiptSummary({ doc, edit, compare, duplicate }: {
             <dt>{s[key]}</dt><dd className="ml-auto">{money(value)}</dd>
           </div> : null)}
       </dl>
+      {doc.taxLines && doc.taxLines.length > 0 && (
+        <details className="lw-muted mt-3 text-xs" open>
+          <summary className="cursor-pointer font-medium">{s.taxDrawerTitle}</summary>
+          <div className="mt-2 space-y-1.5">
+            {doc.taxLines.map((line, idx) => (
+              <div key={idx} className="flex flex-wrap justify-between gap-2">
+                <span className="break-words">
+                  {line.label}
+                  {line.rate !== null && line.rate !== undefined ? ` (${line.rate}%)` : ""}
+                  {line.gl_account ? ` · ${line.gl_account}` : ""}
+                </span>
+                {money(line.amount)}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
       {doc.adjustments.length > 0 && <details className="lw-muted mt-3 text-xs">
         <summary className="cursor-pointer">{s.discounts} · {s.taxes}</summary>
         {doc.adjustments.map((row,i) => <div key={i} className="mt-2 flex flex-wrap justify-between gap-2">

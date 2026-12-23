@@ -1,3 +1,5 @@
+import type { MathReconciliationReport } from "./linewise";
+
 interface TicketItem {
   name: string;
   quantity: number;
@@ -29,6 +31,7 @@ export interface Ticket {
   review_status?: string;
   review_decisions?: Record<string, unknown>;
   provenance?: Record<string, unknown>;
+  math_reconciliation?: MathReconciliationReport;
   receipt_upload_id?: string | null;
   revision?: number;
   original_extraction?: unknown;
