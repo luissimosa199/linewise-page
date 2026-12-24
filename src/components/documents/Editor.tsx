@@ -222,7 +222,10 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
   });
   const calculated = liveMath.computed_total;
   const difference = liveMath.delta;
-  const grandTotalMismatch = Math.round(difference * 100) !== 0;
+  const grandTotalMismatch =
+    Math.round(difference * 100) !== 0 ||
+    liveMath.flags.includes("MISSING_EXTRACTED_TOTAL") ||
+    liveMath.flags.includes("GRAND_TOTAL_MISMATCH");
   const rowErrorMap = new Map(
     liveMath.mismatched_line_indices.map((entry) => [entry.index, entry]),
   );
@@ -330,7 +333,14 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
       ) {
         event.preventDefault();
         setOverride(false);
-        setLocalDraft((old) => ({ ...(old ?? doc), total: calculated }));
+        setLocalDraft((old) => {
+          const base = old ?? doc;
+          return {
+            ...base,
+            total: Math.max(0, calculated),
+            imputed: base.imputed.filter((key) => key !== "total"),
+          };
+        });
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -760,7 +770,14 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
                 decimals={2}
                 minValue={key === "discounts" ? 0 : undefined}
                 value={draft[key]}
-                onValueChange={next => patch({ [key]: next })}
+                onValueChange={next =>
+                  patch({
+                    [key]: next,
+                    ...(key === "total"
+                      ? { imputed: draft.imputed.filter((entry) => entry !== "total") }
+                      : {}),
+                  })
+                }
               />
               {flag(key)}
             </div>
@@ -872,7 +889,12 @@ export default function Editor({ doc, close }: { doc: LineWiseDocument; close: (
             className="lw-btn"
             disabled={!grandTotalMismatch || saving}
             title="Cmd+Shift+R"
-            onClick={() => patch({ total: calculated })}
+            onClick={() =>
+              patch({
+                total: Math.max(0, calculated),
+                imputed: draft.imputed.filter((entry) => entry !== "total"),
+              })
+            }
           >
             {s.recalcFromLines}
             <kbd className="hidden rounded bg-muted px-1.5 py-0.5 text-[10px] sm:inline">

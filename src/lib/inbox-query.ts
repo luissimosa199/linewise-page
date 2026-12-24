@@ -441,8 +441,17 @@ export function getDocumentReviewReasons(
     doc.mathReconciliation?.status === "overridden";
 
   const reasons: DocumentReviewReason[] = [];
-  if (!isOverridden && cents(computed) !== cents(doc.total)) {
+  if (
+    !isOverridden &&
+    (cents(computed) !== cents(doc.total) ||
+      doc.imputed.includes("total") ||
+      cents(doc.total) < 0 ||
+      cents(computed) < 0)
+  ) {
     const details: string[] = [];
+    if (doc.imputed.includes("total")) {
+      details.push("MISSING_EXTRACTED_TOTAL");
+    }
     if (doc.mathReconciliation?.flags?.includes("POSSIBLE_MISSING_ITEM")) {
       details.push("POSSIBLE_MISSING_ITEM");
     }
