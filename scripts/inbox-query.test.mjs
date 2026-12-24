@@ -563,4 +563,33 @@ describe("client deterministic math reconciliation and regional tax breakdown", 
     assert.equal(parsedLines.length, 1);
     assert.equal(parsedLines[0].label, "IVA 21%");
   });
+
+  it("never marks an imputed/missing total or negative computed total as Math Verified", () => {
+    const missingTotalDoc = makeDoc({
+      currency: "ARS",
+      items: [{ name: "Producto", quantity: 1, price: 0, total: 0 }],
+      discounts: 47563.21,
+      total: 0,
+      imputed: ["total", "items.0.price", "items.0.total"],
+    });
+    const report = evaluateDocumentMath(missingTotalDoc);
+    assert.equal(report.status, "mismatch");
+    assert.equal(report.extracted_total, null);
+    assert.ok(report.flags.includes("MISSING_EXTRACTED_TOTAL"));
+    assert.ok(report.flags.includes("GRAND_TOTAL_MISMATCH"));
+
+    const reasons = getDocumentReviewReasons(missingTotalDoc, report.computed_total);
+    assert.ok(reasons.some((r) => r.code === "math_mismatch"));
+
+    // Even if total happens to equal computed_total numerically, imputed total stays mismatch.
+    const equalImputedDoc = makeDoc({
+      currency: "ARS",
+      items: [{ name: "Producto", quantity: 1, price: 100, total: 100 }],
+      total: 100,
+      imputed: ["total"],
+    });
+    const equalImputedReport = evaluateDocumentMath(equalImputedDoc);
+    assert.equal(equalImputedReport.status, "mismatch");
+    assert.ok(equalImputedReport.flags.includes("MISSING_EXTRACTED_TOTAL"));
+  });
 });

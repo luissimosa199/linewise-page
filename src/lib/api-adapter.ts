@@ -173,7 +173,7 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     return doc;
   }
   if (header?.total_amount == null || header.total_amount === "") {
-    doc.total = reconcile(doc);
+    doc.total = Math.max(0, reconcile(doc));
     imputed.push("total");
   }
   const liveMath = evaluateDocumentMath(doc);

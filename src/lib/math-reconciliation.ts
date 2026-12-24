@@ -104,7 +104,8 @@ export function evaluateDocumentMath(
   doc: Pick<
     LineWiseDocument,
     "items" | "taxes" | "perceptions" | "discounts" | "total" | "currency" | "mathReconciliation" | "mathOverride"
-  >,
+  > &
+    Partial<Pick<LineWiseDocument, "imputed">>,
   options?: {
     rowToleranceCents?: number;
     grandTotalToleranceCents?: number;
@@ -197,6 +198,11 @@ export function evaluateDocumentMath(
     taxMode = "unknown";
   }
 
+  const totalMissing = Boolean(doc.imputed?.includes("total"));
+  if (totalMissing) {
+    flags.add("MISSING_EXTRACTED_TOTAL");
+  }
+
   if (Math.abs(deltaCents) > grandTotalToleranceCents) {
     flags.add("GRAND_TOTAL_MISMATCH");
     if (deltaCents > grandTotalToleranceCents) {
@@ -204,12 +210,15 @@ export function evaluateDocumentMath(
     } else if (deltaCents < -grandTotalToleranceCents) {
       flags.add("POSSIBLE_OVERCOUNT_OR_DUPLICATE");
     }
+  } else if (totalCents < 0 || computedTotalCents < 0) {
+    flags.add("GRAND_TOTAL_MISMATCH");
   }
 
   const hasMismatch =
     mismatchedLines.length > 0 ||
     flags.has("GRAND_TOTAL_MISMATCH") ||
-    flags.has("NO_LINE_ITEMS");
+    flags.has("NO_LINE_ITEMS") ||
+    flags.has("MISSING_EXTRACTED_TOTAL");
 
   const activeOverride =
     doc.mathOverride ?? (hasMismatch ? doc.mathReconciliation?.override : undefined) ?? undefined;
@@ -224,7 +233,7 @@ export function evaluateDocumentMath(
     tax_mode: taxMode,
     computed_subtotal: fromMinorUnits(computedSubtotalCents),
     computed_total: fromMinorUnits(computedTotalCents),
-    extracted_total: fromMinorUnits(totalCents),
+    extracted_total: totalMissing ? null : fromMinorUnits(totalCents),
     delta: fromMinorUnits(deltaCents),
     mismatched_line_indices: mismatchedLines,
     flags: Array.from(flags),
