@@ -8,7 +8,9 @@
     "start": "next start",
     "test:inbox": "node --test scripts/inbox-query.test.mjs",
     "test:workspace": "node scripts/workspace-smoke.mjs",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test tests/e2e/smoke.spec.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",
@@ -28,6 +30,7 @@
     "write-excel-file": "^4.1.13"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/node": "^20",
     "@types/pg": "^8.10.9",
     "@types/qrcode": "^1.5.6",

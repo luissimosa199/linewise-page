@@ -1,4 +1,5 @@
 // Run from linewise-page after npm run build. All account and receipt traffic stays on loopback.
+// Supports NEXT_PUBLIC_ENABLE_DESTINATIONS=true|false (reconciled with PR #87).
 import { chromium } from "playwright";
 import http from "node:http";
 import assert from "node:assert/strict";
@@ -284,7 +285,7 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
       { name: "invoice.pdf", mimeType: "application/pdf", buffer: pdf },
     ]);
     await page.getByText("sample.png", { exact: true }).waitFor();
-    await page.getByText("invoice.pdf-1.jpg", { exact: true }).waitFor();
+    await page.getByText("invoice.pdf", { exact: true }).waitFor();
     await page.getByRole("button", { name: /Upload and process/i }).click();
     await page.waitForURL(/\/documents\//);
     assert.equal(jobs.length, 3);
@@ -418,6 +419,11 @@ const start = (server, port) => new Promise((r) => server.listen(port, "127.0.0.
           errors.push(JSON.stringify({path,width,state}));
         if ([0, 1, 2, 3, 4, 8, 14].includes(index) && [1366, 360].includes(width))
           await screenshot(width + "-" + index);
+        if (path === "/destinations" && process.env.NEXT_PUBLIC_ENABLE_DESTINATIONS === "true")
+          assert(
+            (await page.locator("main").innerText()).includes("Google Sheets"),
+            "Destinations cards expected when NEXT_PUBLIC_ENABLE_DESTINATIONS=true",
+          );
         if (index === 2)
           assert.equal(
             await page.locator("main input[type=number]").count(),
