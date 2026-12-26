@@ -351,7 +351,8 @@
     "passwordMismatch": "Passwords do not match.",
     "passwordTooShort": "Password must be at least 6 characters.",
     "resetInvalidToken": "This reset link is invalid or has expired. Request a new one.",
-    "passwordResetDone": "Password updated. Sign in with your new password."
+    "passwordResetDone": "Password updated. Sign in with your new password.",
+    "destinationsDisabled": "External destinations (Google Sheets, Google Drive, S3, QuickBooks Online, and NetSuite) are coming soon and currently disabled in this workspace."
   },
   "developers": {
     "demo": "Local demo · No requests leave this browser.",

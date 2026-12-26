@@ -10,12 +10,15 @@ import { LanguageThemeControls, useI18n } from "@/lib/i18n";
 import { useInboxSummary } from "@/lib/api-adapter";
 import { useLocal } from "@/lib/adapters/workspace";
 import { logout } from "@/utils/login";
+import { DESTINATIONS_ENABLED } from "@/lib/feature-flags";
 import { CommandPalette, type Command } from "./CommandPalette";
 
 const workspace: Command[] = [
   { key: "inbox", href: "/inbox", icon: Inbox },
   { key: "channels", href: "/channels", icon: Cable },
-  { key: "destinations", href: "/destinations", icon: Waypoints },
+  ...(DESTINATIONS_ENABLED
+    ? [{ key: "destinations", href: "/destinations", icon: Waypoints } as Command]
+    : []),
   { key: "rules", href: "/rules", icon: Workflow },
   { key: "analytics", href: "/analytics", icon: ChartNoAxesCombined },
 ];

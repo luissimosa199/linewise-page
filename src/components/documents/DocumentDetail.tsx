@@ -18,6 +18,7 @@ import {
 import { annotateExactDuplicates, getDocumentReviewReasons, inboxScopeKey } from "@/lib/inbox-query";
 import { evaluateDocumentMath } from "@/lib/math-reconciliation";
 import { useDestinations } from "@/lib/adapters/workspace";
+import { DESTINATIONS_ENABLED } from "@/lib/feature-flags";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatQuantity } from "@/lib/format";
 import { MoneyCell } from "@/components/ui/MoneyCell";
@@ -356,10 +357,10 @@ function ReceiptSummary({ doc, edit, compare, duplicate }: {
         </div>)}
       </details>}
       {!compare && <div className="mt-5 space-y-2">
-        <h2 className="lw-muted text-[11px] font-semibold uppercase tracking-wider">{s.destinations}</h2>
+        {DESTINATIONS_ENABLED && <h2 className="lw-muted text-[11px] font-semibold uppercase tracking-wider">{s.destinations}</h2>}
         <div className="flex flex-wrap gap-2">
           <span className="lw-badge">{doc.ticketId && <Check size={14}/>}{doc.ticketId ? s.saved : s.unsaved}</span>
-          {(Object.keys(names) as (keyof typeof names)[]).filter(key => destinations[key]).map(key =>
+          {DESTINATIONS_ENABLED && (Object.keys(names) as (keyof typeof names)[]).filter(key => destinations[key]).map(key =>
             <Link key={key} href="/destinations" className="lw-badge">{names[key]} · {s.preview}</Link>)}
         </div>
       </div>}

@@ -351,7 +351,8 @@
     "passwordMismatch": "Las contraseñas no coinciden.",
     "passwordTooShort": "La contraseña debe tener al menos 6 caracteres.",
     "resetInvalidToken": "Este enlace no es válido o venció. Solicita uno nuevo.",
-    "passwordResetDone": "Contraseña actualizada. Inicia sesión con tu nueva contraseña."
+    "passwordResetDone": "Contraseña actualizada. Inicia sesión con tu nueva contraseña.",
+    "destinationsDisabled": "Los destinos externos (Google Sheets, Google Drive, S3, QuickBooks Online y NetSuite) estarán disponibles próximamente y por ahora están deshabilitados."
   },
   "developers": {
     "demo": "Demo local · No se envían solicitudes desde este navegador.",
