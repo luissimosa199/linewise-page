@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { useLocal, useDestinations } from "@/lib/adapters/workspace";
+import { DESTINATIONS_ENABLED } from "@/lib/feature-flags";
 import { useLabels } from "../settings/shared";
 
 const cards = [
@@ -42,6 +43,17 @@ export default function DestinationsPage() {
   const preview = Object.entries(fields)
     .reduce((name, [field, value]) => name.replaceAll("{" + field + "}", value), pattern)
     .replace(/[^a-z0-9_.-]/gi, "_");
+  if (!DESTINATIONS_ENABLED) {
+    return (
+      <section className="lw-card mx-auto max-w-xl space-y-3 p-6 text-center">
+        <h1 className="lw-title">{t("destinations")}</h1>
+        <p className="lw-muted text-sm">{l.destinationsDisabled}</p>
+        <Link href="/inbox" className="lw-primary inline-flex">
+          {t("inbox")}
+        </Link>
+      </section>
+    );
+  }
   const steps = [
     [l.sources, "WhatsApp · @in.linewise.app · " + t("upload")],
     [l.gate, "Σ + " + l.tax + " − " + l.discounts + " = " + l.total],
