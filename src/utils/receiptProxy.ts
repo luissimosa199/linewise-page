@@ -10,7 +10,7 @@ export async function proxyReceipt(path: string, request?: Request) {
   let body: BodyInit | undefined;
   if (request && request.method === "POST" && path === "") {
     body = await request.formData();
-  } else if (request && path.endsWith("/save")) {
+  } else if (request && (path.endsWith("/save") || path.endsWith("/resolve-duplicate"))) {
     const raw = await request.text();
     if (raw.trim()) {
       headers.set("Content-Type", "application/json");

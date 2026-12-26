@@ -140,6 +140,11 @@ export function normalizeDocument(raw: ReceiptStatus | SavedTicket): LineWiseDoc
     ticketId,
     uploadId,
     synced: Boolean(ticketId),
+    duplicateOfUploadId: upload?.duplicate_of_upload_id ?? null,
+    duplicateOfTicketId: upload?.duplicate_of_ticket_id ?? null,
+    duplicateReason: upload?.duplicate_reason ?? null,
+    duplicateDistance: upload?.duplicate_distance ?? null,
+    duplicateResolution: upload?.duplicate_resolution ?? null,
     raw,
     revision: ticket?.revision,
     originalExtraction,
@@ -264,6 +269,18 @@ export function buildTicketPayload(doc: LineWiseDocument) {
     })),
     discounts: discountItems,
   };
+}
+
+export async function resolveDuplicateUpload(
+  id: string,
+  action: "keep_both" | "discard" | "replace",
+) {
+  const response = await request<ReceiptStatus>(
+    `/api/receipt-uploads/${encodeURIComponent(id)}/resolve-duplicate`,
+    { method: "POST", body: { action } },
+  );
+  if (!response?.id) throw new Error("Failed to resolve duplicate");
+  return response;
 }
 
 export async function saveUpload(id: string, doc?: LineWiseDocument, idempotencyKey?: string) {
