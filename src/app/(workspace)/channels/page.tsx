@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { GmailInboxCard } from "@/components/channels/gmail-inbox-card";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Mail, MessageCircle, Plus, QrCode, RefreshCw, Trash2 } from "lucide-react";
@@ -146,6 +147,10 @@ export default function Channels() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="lw-title">{t("channels")}</h1>
       </div>
+
+      <Suspense fallback={null}>
+        <GmailInboxCard />
+      </Suspense>
 
       <section className="lw-card space-y-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
