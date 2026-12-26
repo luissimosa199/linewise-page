@@ -51,6 +51,23 @@ npm run dev
 
 For browser verification, install Chromium with `npx playwright install chromium`, set `NEXT_PUBLIC_LINEWISE_APP_URL=http://127.0.0.1:43171` for the test build, run `npm run build`, and then run `npm run test:workspace`. The smoke test hosts a fixture API on port `43171` and Next.js on port `43172`. Rebuild with your deployment URL for release.
 
+### Playwright E2E tests
+
+`@playwright/test` lives in `tests/e2e/` with a resettable loopback stub API (`tests/e2e/fixtures/mock-api.ts`) and failure traces/screenshots configured in `playwright.config.ts`:
+
+```bash
+# One-time Chromium + OS dependency install (tested on Ubuntu 26.04 resolute;
+# if an older container image lacks codename mapping, install libnss3/libnspr4/libgbm1/libatk-1.0-0t64/libasound2t64/libxkbcommon0/libdrm2 manually via apt)
+npx playwright install --with-deps chromium
+
+# Build against the loopback mock API port, then run all specs or a single spec
+NEXT_PUBLIC_LINEWISE_APP_URL=http://127.0.0.1:43171 npm run build
+npm run test:e2e
+npm run test:e2e -- tests/e2e/smoke.spec.ts
+```
+
+Set `NEXT_PUBLIC_ENABLE_DESTINATIONS=true` when explicitly verifying the gated `/destinations` cards; leave it unset/`false` for the default production configuration. In the `sbx-linewise` Vercel Sandbox (120s command cap), install Chromium in its own command and run individual spec files rather than chaining build + full suite together.
+
 ## Guía rápida
 
 Abre la bandeja (`/inbox`) y pulsa **U** para subir recibos, facturas PDF multipágina o archivos ZIP. Si el total y los campos coinciden, verás un resumen verificado; si hay diferencias o advertencias, aparecerá el aviso de **Requiere revisión** para editarlo en el reconciliador.
