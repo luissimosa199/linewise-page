@@ -229,7 +229,14 @@
     "taxLineRate": "Alícuota %",
     "taxLineAmount": "Importe",
     "taxLineGl": "Cuenta contable",
-    "recalcFromLines": "Recalcular total desde líneas"
+    "recalcFromLines": "Recalcular total desde líneas",
+    "duplicatePendingTitle": "Posible duplicado detectado",
+    "duplicatePendingHint": "Elige si deseas conservar ambos recibos, reemplazar el anterior por este o descartar esta carga.",
+    "duplicateViewMatch": "Ver recibo coincidente",
+    "duplicateKeepBoth": "Conservar ambos",
+    "duplicateReplace": "Reemplazar existente",
+    "duplicateDiscard": "Descartar",
+    "duplicateResolveError": "No se pudo resolver el duplicado. Inténtalo de nuevo."
   },
   "business": {
     "name": "Nombre",

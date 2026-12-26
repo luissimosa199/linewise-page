@@ -104,6 +104,11 @@ export interface LineWiseDocument {
   status: DocumentStatus;
   imputed: string[];
   duplicateOf?: string;
+  duplicateOfUploadId?: string | null;
+  duplicateOfTicketId?: string | null;
+  duplicateReason?: "exact_hash" | "perceptual_hash" | "composite_key" | null;
+  duplicateDistance?: number | null;
+  duplicateResolution?: "pending" | "kept_both" | "discarded" | "merged" | "replaced" | null;
   synced: boolean;
   revision?: number;
   originalExtraction?: ReceiptStatus["parse_result"];
@@ -117,6 +122,11 @@ export interface ReceiptStatus {
   content_type?: string;
   parse_error?: Field;
   ticket_id?: Field;
+  duplicate_of_upload_id?: Field;
+  duplicate_of_ticket_id?: Field;
+  duplicate_reason?: "exact_hash" | "perceptual_hash" | "composite_key" | null;
+  duplicate_distance?: number | null;
+  duplicate_resolution?: "pending" | "kept_both" | "discarded" | "merged" | "replaced" | null;
   parse_result?: {
     page_count?: number;
     source_content_type?: string;

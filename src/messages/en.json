@@ -229,7 +229,14 @@
     "taxLineRate": "Rate %",
     "taxLineAmount": "Amount",
     "taxLineGl": "GL account",
-    "recalcFromLines": "Recalculate Total from Lines"
+    "recalcFromLines": "Recalculate Total from Lines",
+    "duplicatePendingTitle": "Possible duplicate detected",
+    "duplicatePendingHint": "Choose whether to keep both copies, replace the earlier receipt with this one, or discard this upload.",
+    "duplicateViewMatch": "View matched receipt",
+    "duplicateKeepBoth": "Keep both",
+    "duplicateReplace": "Replace existing",
+    "duplicateDiscard": "Discard",
+    "duplicateResolveError": "Could not resolve duplicate. Try again."
   },
   "business": {
     "name": "Name",
